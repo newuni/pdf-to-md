@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.0
+
+- Bumped `docling` to >=2.158.0 and `pymupdf4llm` to >=2.2 in the `full`,
+  `docling` and `pymupdf4llm` extras.
+- Docker base kept at `python:3.14-slim`: `pymupdf` 2.2 requires `onnxruntime`,
+  which has no Python 3.15 wheels yet (pip resolution fails on 3.15).
+
 ## 1.2.1
 
 - Fixed rootless Docker failures for `--backend docling --docling-ocr` by

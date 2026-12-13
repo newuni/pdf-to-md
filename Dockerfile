@@ -1,3 +1,4 @@
+# Stay on 3.14: pymupdf 2.2 needs onnxruntime, which has no 3.15 wheels yet.
 FROM python:3.14-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
