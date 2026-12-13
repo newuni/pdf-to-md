@@ -1,0 +1,25 @@
+[package]
+name = "pdf-to-md"
+version = "0.1.0"
+edition = "2021"
+description = "Convert PDFs to Markdown (poppler, pymupdf4llm, docling) — Rust port"
+license = "MIT"
+
+[lib]
+name = "pdf_to_md"
+path = "src/lib.rs"
+
+[[bin]]
+name = "pdf-to-md"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive", "env"] }
+regex = "1"
+unicode-normalization = "0.1"
+lopdf = { version = "0.48", default-features = false }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+
+[dev-dependencies]
+similar = "2"

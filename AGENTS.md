@@ -12,6 +12,7 @@
 - Treat generated Markdown as artifacts; keep curated outputs in `reference/` with clear filenames like `sample_contract.md` to showcase expected formatting.
 
 ## Build, Test, and Development Commands
+- Preferred execution mode: run conversions with Docker by default (`docker run ... pdf-to-md:full ...`), and only fall back to local `.venv` execution when Docker is not viable.
 - `pdf-to-md input/MyDoc.pdf output/MyDoc.md`: converts a PDF (install with `python3 -m pip install -e .`).
 - `python3 -m pdf_to_md input/MyDoc.pdf output/MyDoc.md`: run from the repo without installing.
 - `pdftohtml -v` or `pdftotext -v`: confirm conversion backends are available; document their versions in PR descriptions.

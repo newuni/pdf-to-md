@@ -38,3 +38,4 @@ wiki/status.md
 # Build
 dist/
 build/
+rust/target/
