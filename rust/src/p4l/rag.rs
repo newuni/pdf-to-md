@@ -10,6 +10,7 @@ use unicode_normalization::UnicodeNormalization;
 use lopdf::{Dictionary, Document, ObjectId};
 
 use super::columns::{Drawing as ColumnDrawing, Page};
+use super::styles::pack;
 use super::drawings::{Drawing, Kind, cluster_drawings, is_significant};
 use super::finder::{Settings, find_tables};
 use super::headers::IdentifyHeaders;
@@ -183,10 +184,20 @@ fn page_output(
         tab_rects.push(join(&[t.bbox(), t.header.bbox]).unwrap_or(t.bbox()));
     }
 
+    // A fill of the background colour is the page itself, not a decoration.
+    let bg = super::bgcolor::bg_color(rect, &data.drawings, &data.text);
+    let bg = bg.map(pack);
+
     // Select the paths outside every table, then cluster the neighbours.
     let paths: Vec<Drawing> = data
         .drawings
         .iter()
+        .filter(|d| {
+            !(matches!(d.kind, Kind::Fill)
+                && bg.is_some()
+                && d.fill.is_some()
+                && bg == Some(pack(d.fill.unwrap())))
+        })
         .filter(|d| {
             let r = d.rect;
             contains(r, clip)
@@ -273,13 +284,44 @@ fn page_output(
             vg.len(),
             actual.len()
         );
-        for b in &data.raw {
-            let mut out = String::from("  block");
-            for l in &b.lines {
-                let (x0, y0, x1, y1) = super::columns::line_bbox(l);
-                out += &format!(" [({:.4}, {:.4}, {:.4}, {:.4})]", x0, y0, x1, y1);
+        let n = data
+            .blocks
+            .iter()
+            .flat_map(|b| b.lines.iter())
+            .map(|l| l.spans.iter().map(|s| s.text.chars().count()).sum::<usize>())
+            .sum::<usize>();
+        let all = data
+            .raw
+            .iter()
+            .flat_map(|b| b.lines.iter())
+            .map(|l| l.chars.len())
+            .sum::<usize>();
+        eprintln!(
+            "  blocks={} chars={} stext_chars={}",
+            data.blocks.len(),
+            n,
+            all
+        );
+        if std::env::var_os("PDF_TO_MD_RAG_RAW").is_some() {
+            for (bi, b) in data.raw.iter().enumerate() {
+                for (li, l) in b.lines.iter().enumerate() {
+                    let text: String = l
+                        .chars
+                        .iter()
+                        .map(|c| c.c)
+                        .take(40)
+                        .collect();
+                    eprintln!("  raw b{}l{} n={} {:?}", bi, li, l.chars.len(), text);
+                    if std::env::var_os("PDF_TO_MD_RAG_ORIGIN").is_some() {
+                        for c in &l.chars {
+                            eprintln!(
+                                "    {:?} origin=({:.4}, {:.4}) size={:.4} font={}",
+                                c.c, c.origin.0, c.origin.1, c.size, c.font
+                            );
+                        }
+                    }
+                }
             }
-            eprintln!("{}", out);
         }
     }
 

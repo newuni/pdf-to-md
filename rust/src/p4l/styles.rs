@@ -258,7 +258,7 @@ fn check_line(line: &mut Line, rd: &RectDetails, dir: (f64, f64)) {
 }
 
 /// Pack an RGB triple the way `pathdict["color"]` reaches the device.
-fn pack(rgb: [f64; 3]) -> u32 {
+pub fn pack(rgb: [f64; 3]) -> u32 {
     let r = (rgb[0] * 255.0).round() as u32;
     let g = (rgb[1] * 255.0).round() as u32;
     let b = (rgb[2] * 255.0).round() as u32;

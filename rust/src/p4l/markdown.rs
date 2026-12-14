@@ -399,9 +399,21 @@ pub fn write_text(
         out += "```\n";
     }
     out += "\n\n";
-    out.replace(" \n", "\n")
+    let out = out
+        .replace(" \n", "\n")
         .replace("  ", " ")
-        .replace("\n\n\n", "\n\n")
+        .replace("\n\n\n", "\n\n");
+    if std::env::var_os("PDF_TO_MD_RAG_OUT").is_some() {
+        let head = out.len().min(60);
+        let tail_at = out.len().saturating_sub(60);
+        eprintln!(
+            "  out={:?} .. {:?} lines={}",
+            &out[..head],
+            &out[tail_at..],
+            out.lines().count()
+        );
+    }
+    out
 }
 
 /// `output_tables`: the markdown of every table above `text_rect`, or of every

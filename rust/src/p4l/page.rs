@@ -309,7 +309,6 @@ fn run<'d>(
                 flush_clip(doc, gs.ctm, tos, stext, mediabox);
             }
             "Tf" => {
-                flush_if_mode_changed(tos);
                 let Some(Object::Name(name)) = operands.first() else {
                     continue;
                 };
@@ -708,10 +707,7 @@ fn show_char(tos: &mut Tos, font: &Font, code: u32, text: &str) {
     let _ = tsm;
 }
 
-/// Flush when `Tr` changes, the way `pdf_show_char` does.
-fn flush_if_mode_changed(tos: &mut Tos) {
-    tos.items.clear();
-}
+
 
 /// A string operand's raw bytes.
 fn string_bytes(o: Option<&Object>) -> &[u8] {
@@ -1101,6 +1097,55 @@ mod tests {
             .flat_map(|l| l.chars.iter())
             .map(|c| (c.c, c.char_flags))
             .collect()
+    }
+
+    /// A document with two Type1 fonts, `F1` and `F2`.
+    fn two_fonts(content: &str) -> Stext {
+        let mut doc = Document::new();
+        let stream = Stream::new(Dictionary::new(), content.as_bytes().to_vec());
+        let content_id = doc.add_object(stream);
+        let mut fonts = Dictionary::new();
+        for name in [b"F1", b"F2"] {
+            let mut font = Dictionary::new();
+            font.set(b"Type", Object::Name(b"Font".to_vec()));
+            font.set(b"Subtype", Object::Name(b"Type1".to_vec()));
+            font.set(b"BaseFont", Object::Name(b"Helvetica".to_vec()));
+            let id = doc.add_object(font);
+            fonts.set(name, Object::Reference(id));
+        }
+        let mut resources = Dictionary::new();
+        resources.set(b"Font", Object::Dictionary(fonts));
+        let resources_id = doc.add_object(resources);
+        let mut page = Dictionary::new();
+        page.set(
+            b"MediaBox",
+            Object::Array(vec![
+                Object::Integer(0),
+                Object::Integer(0),
+                Object::Integer(612),
+                Object::Integer(792),
+            ]),
+        );
+        page.set(b"Contents", Object::Reference(content_id));
+        page.set(b"Resources", Object::Reference(resources_id));
+        let page_id = doc.add_object(page);
+        let obj = doc.get_object(page_id).expect("page object");
+        let page = obj.as_dict().expect("page dict");
+        extract_text(&doc, page).expect("extract")
+    }
+
+    /// `Tf` only swaps the font: `pdf_run_Tf` never flushes, so the characters
+    /// buffered before it survive.
+    ///
+    /// `Back - Revisión de mensajes.pdf` switches font on nearly every glyph,
+    /// and clearing the buffer at `Tf` dropped 4430 of its 4430 characters.
+    #[test]
+    fn a_font_switch_keeps_the_buffered_characters() {
+        let stext = two_fonts(
+            "BT /F1 12 Tf 72 720 Td (He) Tj /F2 12 Tf 100 720 Td (llo) Tj ET",
+        );
+        let text: String = chars(&stext).iter().map(|(c, _)| *c).collect();
+        assert_eq!(text, "Hello");
     }
 
     /// A `TJ` whose array the tokenizer flattened into the operand list must

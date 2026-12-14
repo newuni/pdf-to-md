@@ -5,6 +5,7 @@
 //! the binary stays free of a Python (or C) dependency. Each stage mirrors a
 //! Python helper and is unit-testable on its own.
 
+pub mod bgcolor;
 pub mod columns;
 pub mod drawings;
 pub mod edges;
