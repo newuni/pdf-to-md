@@ -334,26 +334,31 @@ pub fn column_boxes(page: &Page) -> Vec<Rect> {
     let rest = &bboxes[1..];
     for (i, bb) in rest.iter().enumerate() {
         let mut check = false;
-        for nbb in nblocks.iter() {
+        let mut temp = *bb;
+        let mut j = 0;
+        for (kj, nbb) in nblocks.iter().enumerate() {
             if nbb.2 < bb.0 || bb.2 < nbb.0 {
                 continue;
             }
             if in_bbox(*nbb, &path_rects) != in_bbox(*bb, &path_rects) {
                 continue;
             }
-            let temp = join(&[*bb, *nbb]).unwrap();
+            let joined = join(&[*bb, *nbb]).unwrap();
             let list: Vec<Option<Rect>> = nblocks.iter().map(|r| Some(*r)).collect();
-            if can_extend(temp, *bb, &list, &vert_bboxes) {
+            // `can_extend` skips the block being extended, so pass `nbb`: the
+            // candidate `bb` is not among `nblocks` and would never match.
+            if can_extend(joined, *nbb, &list, &vert_bboxes) {
                 check = true;
+                temp = joined;
+                j = kj;
                 break;
             }
         }
-        let mut j = nblocks.len();
         if !check {
             nblocks.push(*bb);
             j = nblocks.len() - 1;
+            temp = nblocks[j];
         }
-        let temp = nblocks[j];
         let mut all: Vec<Option<Rect>> = vec![None; i + 1];
         all.extend(rest[i + 1..].iter().map(|r| Some(*r)));
         if !can_extend(temp, *bb, &all, &vert_bboxes) {

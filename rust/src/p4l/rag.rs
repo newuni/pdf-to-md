@@ -276,13 +276,14 @@ fn page_output(
     let text_rects = super::columns::column_boxes(&page);
     if std::env::var_os("PDF_TO_MD_RAG_DEBUG").is_some() {
         eprintln!(
-            "  page={} tabs={} tab_rects={:?} img_rects={:?} vg={} actual={}",
+            "  page={} tabs={} tab_rects={:?} img_rects={:?} vg={} actual={} text_rects={:?}",
             pno,
             tabs.len(),
             tab_rects,
             p.img_rects,
             vg.len(),
-            actual.len()
+            actual.len(),
+            text_rects
         );
         let n = data
             .blocks
@@ -296,11 +297,15 @@ fn page_output(
             .flat_map(|b| b.lines.iter())
             .map(|l| l.chars.len())
             .sum::<usize>();
+        let lines = data.blocks.iter().map(|b| b.lines.len()).sum::<usize>();
+        let raw_lines = data.raw.iter().map(|b| b.lines.len()).sum::<usize>();
         eprintln!(
-            "  blocks={} chars={} stext_chars={}",
+            "  blocks={} chars={} stext_chars={} lines={} raw_lines={}",
             data.blocks.len(),
             n,
-            all
+            all,
+            lines,
+            raw_lines
         );
         if std::env::var_os("PDF_TO_MD_RAG_RAW").is_some() {
             for (bi, b) in data.raw.iter().enumerate() {
