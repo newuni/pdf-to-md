@@ -1,0 +1,22 @@
+input/Back - Revisión de mensajes.pdf pages=3 drawings=25 sha=05585f742e7514f076d9774c3e0565ab4943b65671a35b73e7aa446a3318c4a0
+input/DocumentoPruebasEtxeticV4.pdf pages=89 drawings=51 sha=89ce29c1e8429daf6c809b7b7c405d6f3ce9b60abc9c8ccf2cf3fc5bddf96319
+input/Kwido Cenvir - VC 2025.pdf pages=12 drawings=143 sha=7acae26f6fd56658154df7ca799cb30b06fe01b6167a494f47fb7eae4ac2884b
+input/MP-PRESCRIPCIONES TÉCNICAS-es - borrador1.pdf pages=23 drawings=25 sha=509936769cb0a95110890e1b82a135b453b84a77cb5c5cbb95bf5515359a8dd4
+input/OpenTok - Análisis técnico.pdf pages=10 drawings=49 sha=401e00030c21d8567d94d5de99f0c08b96bd11e16137ad08c0c2badc254cc7d7
+input/RISE_2021_BLUEPAPER_EN_ES_FR_DE_IT.pdf pages=211 drawings=1559658 sha=91136b09d085d93b77713c086a056a2045201ff0dd115dc4bf86ac5bd27d5103
+input/Revisión Pliego Técnico BADOK.pdf pages=15 drawings=434 sha=188f07b0c84d67c9ecc1be65d0a69c1d31ce0eb4bf9bd1674595abae0b15b88c
+input/Servicio obtener matrícula por referencia de HMI _ DIG-9224.pdf pages=1 drawings=46 sha=8f53d47eb9eb4d6b74788ff825c0718c627bcb949c00b9029a2321267130528a
+input/Traducción Sare-Bide Proietuaren Deskribapen Teknikoa.pdf pages=18 drawings=18 sha=862c23a684bf3e265b350b97089e53faf180ddd5817d8765d19f603ddbb1ee43
+input/arando-circulos-confianza.pdf pages=6 drawings=132 sha=d36bd28395a81ac9ca2a96e84198fa4e3a8d9706a7715e993b9d400557170b4b
+input/atende-alertas-email-coordinadores.pdf pages=6 drawings=58 sha=81b8ab9de7641a2e32337fc6a57d78eb11e2e5830d9d5f6fa11d4d734e4d2070
+input/atende-no-cordoba-opt.pdf pages=9 drawings=54 sha=d02df43481af3b6e1558fd50760b236cc4455281230f105183b539d2524f0436
+input/mb-0emails.pdf pages=8 drawings=58 sha=fb06fa6e7a220eeb49cd9e8c47e6c021d52beb84efdeaeb1213309035e27b437
+input/mb-Análisis base de datos (completo).pdf pages=25 drawings=1147 sha=e3cb3b5d07c6a588ef9d2af4caedd7777bd64e8ce660b4130a3961eaf01bbdf7
+input/mb-Análisis base de datos (parte 1).pdf pages=15 drawings=862 sha=2c0f53d161bf2d5b0f7d21681353bb03fd47f5475f03eb0e67f394c48f75d989
+input/mb-Análisis base de datos (parte 2).pdf pages=4 drawings=9 sha=64b26ed59d26b3665b2e8e94485efce0f4a910bf78ec7d523a900f3f0b9afe96
+input/mb-Análisis base de datos (parte 3).pdf pages=6 drawings=276 sha=ff7a423ed0860fa76960d73ef1fc978d4724c92e20e47ae2655d565e7b54da4f
+input/mb-PliegoPrescripcionesTecnicas.pdf pages=38 drawings=15 sha=ba6fcf4b0bbe8dfd23c6768c757495192d6f43074d25a083da55a6fed320a29d
+input/mb-informe-errea.pdf pages=78 drawings=284 sha=0a2a98bf27a1400bc31db9918370afccb4917ca0624be6dde0b82a008a53b4e9
+input/platmusica-prestec.pdf pages=38 drawings=15 sha=dbf93c9e64b6885d9fd20c73694a42cd5d4d776d37cb94bff880ed175e2dc349
+input/ureta-acta-inicial.pdf pages=6 drawings=82 sha=c01a891f54189983452e5f37d1a2d5d469ab52af1621a148a3ff0c6803b2896d
+input/ureta-funcional-cliente.pdf pages=2 drawings=21 sha=a8e520215102b9bcc281850f5c058b66244e80f22ab0cfa76df59ca03b9c8fe7

@@ -59,10 +59,11 @@ pub fn is_duplicate(sig: &str, seen: &HashSet<String>) -> bool {
     seen.contains(sig)
 }
 
+/// One PDF number, as MuPDF's `pdf_to_real` reads it: a 32-bit float.
 fn as_f64(o: &Object) -> Option<f64> {
     match o {
-        Object::Real(v) => Some(*v),
-        Object::Integer(v) => Some(*v as f64),
+        Object::Real(v) => Some(f64::from(*v as f32)),
+        Object::Integer(v) => Some(f64::from(*v as f32)),
         _ => None,
     }
 }
@@ -116,16 +117,20 @@ fn dict_of<'d>(doc: &'d Document, o: &'d Object) -> Option<&'d Dictionary> {
     resolve(doc, o)?.as_dict().ok()
 }
 
-/// Page `/Resources /XObject` entries: `(name, object id)`.
-fn xobject_names(doc: &Document, page: &Dictionary) -> Vec<(String, ObjectId)> {
-    let Some(res) = page.get(b"Resources").ok().and_then(|r| dict_of(doc, r)) else {
+/// `/Resources <key>` entries of a dictionary: `(name, object id)`.
+fn resource_names(
+    doc: &Document,
+    dict: &Dictionary,
+    key: &[u8],
+) -> Vec<(String, ObjectId)> {
+    let Some(res) = dict.get(b"Resources").ok().and_then(|r| dict_of(doc, r)) else {
         return Vec::new();
     };
-    let Some(xobj) = res.get(b"XObject").ok().and_then(|r| dict_of(doc, r)) else {
+    let Some(entries) = res.get(key).ok().and_then(|r| dict_of(doc, r)) else {
         return Vec::new();
     };
     let mut out = Vec::new();
-    for (name, val) in xobj.iter() {
+    for (name, val) in entries.iter() {
         let id = match val {
             Object::Reference(id) => *id,
             _ => continue,
@@ -135,8 +140,28 @@ fn xobject_names(doc: &Document, page: &Dictionary) -> Vec<(String, ObjectId)> {
     out
 }
 
+/// Page `/Resources /XObject` entries: `(name, object id)`.
+pub fn xobject_names(doc: &Document, page: &Dictionary) -> Vec<(String, ObjectId)> {
+    resource_names(doc, page, b"XObject")
+}
+
+/// Page `/Resources /Font` entries: `(name, object id)`.
+pub fn font_names(doc: &Document, page: &Dictionary) -> Vec<(String, ObjectId)> {
+    resource_names(doc, page, b"Font")
+}
+
+/// Page `/Resources /ColorSpace` entries: `(name, object id)`.
+pub fn colorspace_names(doc: &Document, page: &Dictionary) -> Vec<(String, ObjectId)> {
+    resource_names(doc, page, b"ColorSpace")
+}
+
+/// Page `/Resources /ExtGState` entries: `(name, object id)`.
+pub fn extgstate_names(doc: &Document, page: &Dictionary) -> Vec<(String, ObjectId)> {
+    resource_names(doc, page, b"ExtGState")
+}
+
 /// Decode the page content stream into operations.
-fn page_operations(doc: &Document, page: &Dictionary) -> Result<Vec<Operation>> {
+pub fn page_operations(doc: &Document, page: &Dictionary) -> Result<Vec<Operation>> {
     let contents = page.get(b"Contents").context("page /Contents")?;
     let mut ops = Vec::new();
     match contents {
@@ -154,7 +179,12 @@ fn page_operations(doc: &Document, page: &Dictionary) -> Result<Vec<Operation>> 
     Ok(ops)
 }
 
-fn push_stream_ops(doc: &Document, id: ObjectId, ops: &mut Vec<Operation>) -> Result<()> {
+/// Decode one stream object into operations.
+pub fn push_stream_ops(
+    doc: &Document,
+    id: ObjectId,
+    ops: &mut Vec<Operation>,
+) -> Result<()> {
     let obj = doc.get_object(id).context("content stream object")?;
     let stream = obj.as_stream().context("content stream")?;
     let raw = stream
@@ -169,7 +199,8 @@ fn push_stream_ops(doc: &Document, id: ObjectId, ops: &mut Vec<Operation>) -> Re
 enum Token {
     Number(f64),
     Name(String),
-    String(String),
+    /// A string operand, already unescaped and hex-decoded.
+    String(Vec<u8>),
     /// `[`, `]`, `<<`, `>>`, `{`, `}`: structural delimiters, ignored here.
     Delim,
     Operator(String),
@@ -190,11 +221,14 @@ fn classify(raw: &[u8]) -> Token {
     if raw.starts_with(b"/") {
         return Token::Name(String::from_utf8_lossy(&raw[1..]).to_string());
     }
-    if raw.starts_with(b"<") || raw.starts_with(b"(") {
-        return Token::String(String::from_utf8_lossy(raw).to_string());
-    }
-    if matches!(raw, b"[" | b"]" | b"<<" | b">>" | b"{" | b"}") {
+    if matches!(raw, b"[" | b"]" | b"<<" | b">>" | b"{" | b"}" | b"<" | b">") {
         return Token::Delim;
+    }
+    if let Some(rest) = raw.strip_prefix(b"(") {
+        return Token::String(unescape_literal(rest));
+    }
+    if let Some(rest) = raw.strip_prefix(b"<") {
+        return Token::String(decode_hex(rest));
     }
     let numeric = raw.iter().any(|b| b.is_ascii_digit())
         && raw
@@ -202,12 +236,96 @@ fn classify(raw: &[u8]) -> Token {
             .all(|b| b.is_ascii_digit() || matches!(b, b'.' | b'+' | b'-'));
     if numeric {
         if let Ok(text) = std::str::from_utf8(raw) {
-            if let Ok(n) = text.parse::<f64>() {
-                return Token::Number(n);
+            // MuPDF reads every PDF number as a 32-bit float.
+            if let Ok(n) = text.parse::<f32>() {
+                return Token::Number(f64::from(n));
             }
         }
     }
     Token::Operator(String::from_utf8_lossy(raw).to_string())
+}
+
+/// A literal string's bytes with PDF escapes resolved.
+///
+/// The scanner hands over the token including its closing paren, so a
+/// trailing `)` is dropped here.
+fn unescape_literal(raw: &[u8]) -> Vec<u8> {
+    let raw = if raw.last() == Some(&b')') {
+        &raw[..raw.len() - 1]
+    } else {
+        raw
+    };
+    let mut out = Vec::with_capacity(raw.len());
+    let mut i = 0;
+    while i < raw.len() {
+        let b = raw[i];
+        if b != b'\\' {
+            out.push(b);
+            i += 1;
+            continue;
+        }
+        i += 1;
+        if i >= raw.len() {
+            break;
+        }
+        let esc = raw[i];
+        let ch = match esc {
+            b'n' => Some(b'\n'),
+            b'r' => Some(b'\r'),
+            b't' => Some(b'\t'),
+            b'b' => Some(0x08),
+            b'f' => Some(0x0c),
+            b'(' => Some(b'('),
+            b')' => Some(b')'),
+            b'\\' => Some(b'\\'),
+            b'<' | b'>' => Some(esc),
+            // A line continuation removes both the backslash and the newline.
+            b'\n' => {
+                i += 1;
+                continue;
+            }
+            _ if esc.is_ascii_digit() => {
+                let mut value = 0u32;
+                let mut n = 0;
+                while n < 3 && i + n < raw.len() && raw[i + n].is_ascii_digit() && value < 256 {
+                    value = value * 8 + (raw[i + n] - b'0') as u32;
+                    n += 1;
+                }
+                i += n - 1;
+                Some(value as u8)
+            }
+            _ => None,
+        };
+        if let Some(c) = ch {
+            out.push(c);
+        }
+        i += 1;
+    }
+    out
+}
+
+/// A hex string's bytes: pairs of hex digits, an odd tail padded with a zero.
+fn decode_hex(raw: &[u8]) -> Vec<u8> {
+    let digits: Vec<u8> = raw
+        .iter()
+        .filter(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f' | b'A'..=b'F'))
+        .copied()
+        .collect();
+    let mut out = Vec::with_capacity(digits.len().div_ceil(2));
+    for pair in digits.chunks(2) {
+        let hi = nibble(pair[0]);
+        let lo = pair.get(1).map(|b| nibble(*b)).unwrap_or(0);
+        out.push((hi << 4) | lo);
+    }
+    out
+}
+
+fn nibble(b: u8) -> u8 {
+    match b {
+        b'0'..=b'9' => b - b'0',
+        b'a'..=b'f' => b - b'a' + 10,
+        _ => b - b'A' + 10,
+    }
 }
 
 /// Tokenize a PDF content stream into the operators this port needs.
@@ -246,15 +364,32 @@ pub fn tokenize_content(raw: &[u8]) -> Vec<Operation> {
             let mut j = i + 1;
             let mut depth = 1;
             while j < raw.len() && depth > 0 {
-                if raw[j] == b'(' {
-                    depth += 1;
-                } else if raw[j] == b')' {
-                    depth -= 1;
+                match raw[j] {
+                    // An escape pairs with the byte it follows, escaped parens
+                    // included, so `\(` does not close the string.
+                    b'\\' => j += 1,
+                    b'(' => depth += 1,
+                    b')' => depth -= 1,
+                    _ => {}
                 }
                 j += 1;
             }
             tokens.push(classify(&raw[i..j]));
             i = j;
+            continue;
+        }
+        if b == b'<' && raw.get(i + 1) != Some(&b'<') {
+            if !cur.is_empty() {
+                tokens.push(classify(&cur));
+                cur.clear();
+            }
+            let mut j = i + 1;
+            while j < raw.len() && raw[j] != b'>' {
+                j += 1;
+            }
+            let end = j.min(raw.len());
+            tokens.push(classify(&raw[i..end]));
+            i = if end < raw.len() { end + 1 } else { end };
             continue;
         }
         if b == b'%' {
@@ -288,7 +423,7 @@ pub fn tokenize_content(raw: &[u8]) -> Vec<Operation> {
             Token::Number(n) => operands.push(Object::Real(n)),
             Token::Name(name) => operands.push(Object::Name(name.into_bytes())),
             Token::String(s) => operands.push(Object::String(
-                s.into_bytes(),
+                s,
                 lopdf::StringFormat::Literal,
             )),
             Token::Delim => {}
@@ -703,6 +838,15 @@ pub fn extract_image_ocr_blocks(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_escaped_paren_does_not_end_a_literal_string() {
+        // `(a\()` is the string `a(`, so the `Tj` after it is still an operator.
+        let ops = tokenize_content(b"(a\\() 12 Tj");
+        assert_eq!(ops.len(), 1, "one operator: {:?}", ops.iter().map(|o| &o.operator).collect::<Vec<_>>());
+        assert_eq!(ops[0].operator, "Tj");
+        assert_eq!(ops[0].operands[0], Object::String(b"a(".to_vec(), lopdf::StringFormat::Literal));
+    }
 
     #[test]
     fn matrix_multiply_composes_in_order() {

@@ -3,7 +3,7 @@
 
 mod cli;
 
-use pdf_to_md::{docling, extract, inject, poppler, util};
+use pdf_to_md::{docling, extract, inject, p4l, poppler, util};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
@@ -162,7 +162,7 @@ fn convert_one(
             opts.text_threshold,
         )?,
         Backend::Pymupdf4llm | Backend::Auto => {
-            bail!("backend '{}' pending Rust port", opts.backend.as_str())
+            p4l::rag::convert_with_pymupdf4llm(&input_str)?
         }
     };
 

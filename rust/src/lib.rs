@@ -8,6 +8,7 @@ pub mod docling;
 pub mod extract;
 pub mod inject;
 pub mod ocr;
+pub mod p4l;
 pub mod poppler;
 pub mod scanned;
 pub mod util;
