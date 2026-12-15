@@ -114,7 +114,7 @@ fn dict_of<'d>(doc: &'d Document, o: &'d Object) -> Option<&'d Dictionary> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lopdf::{Dictionary, Object, Stream};
+    use lopdf::{Dictionary, Object};
 
     /// A one-page document whose `/Annots` holds the given dictionaries.
     fn page_with(annots: Vec<Object>) -> (lopdf::Document, Dictionary) {

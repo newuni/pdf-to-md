@@ -150,9 +150,10 @@ fn font_encoding<'d>(doc: &'d Document, dict: &'d Dictionary) -> Option<lopdf::E
 /// Bytes per character code: the CMap's codespace width.
 fn code_bytes(encoding: &lopdf::Encoding) -> usize {
     match encoding {
-        // Predefined CJK CMaps are UCS-2/UTF-16, and a ToUnicode CMap on a
-        // composite font is widened to two-byte codes.
-        lopdf::Encoding::UnicodeMapEncoding(_) | lopdf::Encoding::SimpleEncoding(_) => 2,
+        // `pdf_new_identity_cmap(ctx, 0, 2)` for Identity-H: a ToUnicode CMap
+        // on a composite font reads two-byte codes. A simple font always gets
+        // `pdf_new_identity_cmap(ctx, 0, 1)`, whatever its /Encoding name is.
+        lopdf::Encoding::UnicodeMapEncoding(_) => 2,
         _ => 1,
     }
 }
@@ -422,7 +423,7 @@ mod tests {
     /// A Type3 font whose producer wrote an inverted FontBBox and a negative
     /// FontMatrix scale, the way `Back - Revisión de mensajes.pdf` does.
     fn type3_font() -> (Document, Dictionary) {
-        let mut doc = Document::with_version("1.7");
+        let doc = Document::with_version("1.7");
         let mut dict = Dictionary::new();
         dict.set(b"FontBBox",
             Object::Array(vec![
@@ -545,5 +546,37 @@ mod indirect_w_tests {
         let (widths, default) = advance_widths(&doc, cid, false);
         assert_eq!(default, 1.0);
         assert_eq!(widths, vec![(6, 20, 0.27)]);
+    }
+}
+
+#[cfg(test)]
+mod simple_encoding_tests {
+    use super::*;
+    use lopdf::Object;
+
+    /// A simple font reads one byte per code, whatever its `/Encoding` name is.
+    ///
+    /// `RISE_2021_BLUEPAPER_EN_ES_FR_DE_IT.pdf` draws `(TECHNICAL MANUAL)` with
+    /// an encoding name `lopdf` does not know, and pairing two bytes per code
+    /// turned the whole line into eight unrelated characters.
+    #[test]
+    fn an_unknown_encoding_name_still_reads_one_byte_codes() {
+        let mut doc = Document::with_version("1.7");
+        let mut dict = Dictionary::new();
+        dict.set(b"Type", Object::Name(b"Font".to_vec()));
+        dict.set(b"Subtype", Object::Name(b"Type1".to_vec()));
+        dict.set(b"BaseFont", Object::Name(b"Tungsten".to_vec()));
+        dict.set(b"Encoding", Object::Name(b"CustomEncoding".to_vec()));
+        let id = doc.add_object(dict);
+
+        let obj = doc.get_object(id).expect("font object");
+        let font = Font::load(&doc, obj, id).expect("font");
+        assert!(matches!(font.encoding, lopdf::Encoding::SimpleEncoding(_)));
+        assert_eq!(font.code_bytes, 1);
+        assert_eq!(
+            font.codes(b"TECH").len(),
+            4,
+            "one code per byte, not one per pair"
+        );
     }
 }
