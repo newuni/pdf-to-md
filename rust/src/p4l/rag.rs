@@ -341,8 +341,9 @@ fn page_output(
                     if std::env::var_os("PDF_TO_MD_RAG_ORIGIN").is_some() {
                         for c in &l.chars {
                             eprintln!(
-                                "    {:?} origin=({:.4}, {:.4}) size={:.4} font={}",
-                                c.c, c.origin.0, c.origin.1, c.size, c.font
+                                "    {:?} origin=({:.4}, {:.4}) bbox={:?} size={:.4} asc={:.4} desc={:.4} font={}",
+                                c.c, c.origin.0, c.origin.1, c.bbox, c.size,
+                                c.ascender, c.descender, c.font
                             );
                         }
                     }

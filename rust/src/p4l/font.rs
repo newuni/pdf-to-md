@@ -184,16 +184,32 @@ fn metrics(doc: &Document, dict: &Dictionary, type3: bool) -> (f32, f32) {
         }
         return (1.0, -0.2);
     }
+    // `pdf_new_font_desc` starts from 800/-200, the TrueType face metrics
+    // replace them, and the descriptor's own values win over both.
+    let mut ascent = 0.8;
+    let mut descent = -0.2;
     if let Some(m) = hhea_metrics(doc, descriptor) {
-        return m;
+        ascent = m.0;
+        descent = m.1;
     }
     if let Some(d) = descriptor.as_ref().and_then(|d| d.as_dict().ok()) {
-        if let (Some(a), Some(desc)) = (scalar(d, b"Ascent"), scalar(d, b"Descent")) {
-            return ((a / 1000.0) as f32, (desc / 1000.0) as f32);
+        if let Some(a) = scalar(d, b"Ascent") {
+            ascent = (a / 1000.0) as f32;
+        }
+        if let Some(desc) = scalar(d, b"Descent") {
+            descent = (desc / 1000.0) as f32;
         }
     }
-    // No face metrics and no descriptor: fall back to MuPDF's own defaults.
-    (1.0, -0.2)
+    // A producer that writes a positive descent means "below the baseline".
+    if descent > 0.0 {
+        descent = -descent;
+    }
+    // `FZ_MAX_TRUSTWORTHY_ASCENT`/`_DESCENT`: an implausible pair is replaced
+    // by MuPDF's own defaults rather than used to squash every character box.
+    if ascent <= 0.0 || ascent > 8.0 || descent < -3.0 {
+        return (0.8, -0.2);
+    }
+    (ascent, descent)
 }
 
 /// The font's `/FontDescriptor`, resolved when present.
@@ -456,6 +472,39 @@ mod tests {
         let (ascender, descender) = metrics(&doc, &dict, true);
         assert!((ascender - 0.9526).abs() < 1e-3, "ascender {ascender}");
         assert!((descender - -0.2417).abs() < 1e-3, "descender {descender}");
+    }
+
+    /// Build a font dictionary pointing at a `/FontDescriptor` with two numbers.
+    fn descriptor_font(ascent: i64, descent: i64) -> (Document, Dictionary) {
+        let mut doc = Document::with_version("1.7");
+        let mut descriptor = Dictionary::new();
+        descriptor.set(b"Ascent", Object::Integer(ascent));
+        descriptor.set(b"Descent", Object::Integer(descent));
+        let id = doc.add_object(descriptor);
+        let mut dict = Dictionary::new();
+        dict.set(b"FontDescriptor", Object::Reference(id));
+        (doc, dict)
+    }
+
+    /// `RISE_2021_BLUEPAPER_EN_ES_FR_DE_IT.pdf` writes `/Ascent 0` on every one
+    /// of its Tungsten subsets. `pdf_load_font_descriptor` rejects an ascent
+    /// that is not positive and falls back to MuPDF's own 0.8/-0.2, which is
+    /// what makes the character box a full em tall instead of a sliver.
+    #[test]
+    fn a_non_positive_ascent_falls_back_to_the_default_metric() {
+        let (doc, dict) = descriptor_font(0, -112);
+        let (ascender, descender) = metrics(&doc, &dict, false);
+        assert!((ascender - 0.8).abs() < 1e-6, "ascender {ascender}");
+        assert!((descender - -0.2).abs() < 1e-6, "descender {descender}");
+    }
+
+    /// A plausible descriptor still wins over the face metrics.
+    #[test]
+    fn a_trustworthy_descriptor_is_kept() {
+        let (doc, dict) = descriptor_font(900, -150);
+        let (ascender, descender) = metrics(&doc, &dict, false);
+        assert!((ascender - 0.9).abs() < 1e-6, "ascender {ascender}");
+        assert!((descender - -0.15).abs() < 1e-6, "descender {descender}");
     }
 }
 
