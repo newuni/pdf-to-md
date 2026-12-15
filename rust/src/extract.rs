@@ -211,7 +211,7 @@ fn is_ws(b: u8) -> bool {
 }
 
 fn is_delim(b: u8) -> bool {
-    is_ws(b) || matches!(b, b'{' | b'}' | b'(' | b')' | b'<' | b'>' | b'[' | b'%' | b'/')
+    is_ws(b) || matches!(b, b'{' | b'}' | b'(' | b')' | b'<' | b'>' | b'[' | b']' | b'%' | b'/')
 }
 
 /// Classify a raw token: numbers first, then names, strings, delimiters and
@@ -906,6 +906,16 @@ mod tests {
         assert_eq!(ops.len(), 1, "one operator: {:?}", ops.iter().map(|o| &o.operator).collect::<Vec<_>>());
         assert_eq!(ops[0].operator, "Tj");
         assert_eq!(ops[0].operands[0], Object::String(b"a(".to_vec(), lopdf::StringFormat::Literal));
+    }
+
+    /// A `TJ` array is flattened: `[` and `]` are delimiters, the strings and
+    /// the kerning numbers become operands of one operator.
+    #[test]
+    fn a_tj_array_is_flattened_into_operands() {
+        let ops = tokenize_content(b"[(BL)7(UE P)]TJ");
+        assert_eq!(ops.len(), 1, "one operator: {:?}", ops.iter().map(|o| &o.operator).collect::<Vec<_>>());
+        assert_eq!(ops[0].operator, "TJ");
+        assert_eq!(ops[0].operands.len(), 3);
     }
 
     #[test]
