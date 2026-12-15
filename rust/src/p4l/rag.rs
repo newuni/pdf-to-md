@@ -307,6 +307,25 @@ fn page_output(
             lines,
             raw_lines
         );
+        if std::env::var_os("PDF_TO_MD_RAG_BLOCKBOX").is_some() {
+            for (bi, b) in data.raw.iter().enumerate() {
+                let line_boxes: Vec<Rect> = b
+                    .lines
+                    .iter()
+                    .map(|l| super::columns::line_bbox(l))
+                    .collect();
+                eprintln!(
+                    "  block{} bbox={:?} lines={:?} text={:?}",
+                    bi,
+                    super::columns::block_bbox(b),
+                    line_boxes,
+                    b.lines
+                        .iter()
+                        .map(|l| l.chars.iter().map(|c| c.c).collect::<String>())
+                        .collect::<Vec<_>>()
+                );
+            }
+        }
         if std::env::var_os("PDF_TO_MD_RAG_RAW").is_some() {
             for (bi, b) in data.raw.iter().enumerate() {
                 for (li, l) in b.lines.iter().enumerate() {

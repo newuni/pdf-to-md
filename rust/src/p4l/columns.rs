@@ -323,6 +323,9 @@ pub fn column_boxes(page: &Page) -> Vec<Rect> {
             .partial_cmp(&(ib, b.1, b.0))
             .unwrap_or(std::cmp::Ordering::Equal)
     });
+    if std::env::var_os("PDF_TO_MD_RAG_COLUMNS").is_some() {
+        eprintln!("  cols bboxes={:?}", bboxes);
+    }
     if bboxes.is_empty() {
         return vec![];
     }
@@ -373,11 +376,14 @@ pub fn column_boxes(page: &Page) -> Vec<Rect> {
         return nblocks;
     }
     let nblocks = join_rects_phase2(&nblocks);
+    if std::env::var_os("PDF_TO_MD_RAG_COLUMNS").is_some() {
+        eprintln!("  cols phase2={:?}", nblocks);
+    }
     join_rects_phase3(&nblocks, &path_rects)
 }
 
 /// The bbox of one MuPDF block.
-fn block_bbox(b: &Block) -> Rect {
+pub fn block_bbox(b: &Block) -> Rect {
     let mut out = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
     for line in &b.lines {
         let lbbox = line_bbox(line);

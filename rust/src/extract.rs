@@ -201,8 +201,8 @@ enum Token {
     Name(String),
     /// A string operand, already unescaped and hex-decoded.
     String(Vec<u8>),
-    /// `[`, `]`, `<<`, `>>`, `{`, `}`: structural delimiters, ignored here.
-    Delim,
+    /// `[`, `]`, `<<`, `>>`, `{`, `}`: structural delimiters.
+    Delim(&'static [u8]),
     Operator(String),
 }
 
@@ -221,9 +221,21 @@ fn classify(raw: &[u8]) -> Token {
     if raw.starts_with(b"/") {
         return Token::Name(String::from_utf8_lossy(&raw[1..]).to_string());
     }
-    if matches!(raw, b"[" | b"]" | b"<<" | b">>" | b"{" | b"}" | b"<" | b">") {
-        return Token::Delim;
-    }
+        if matches!(raw, b"[" | b"]" | b"<<" | b">>" | b"{" | b"}" | b"<" | b">") {
+            let first = &raw[..1];
+            let static_slice: &'static [u8] = match first {
+                b"[" => b"[",
+                b"]" => b"]",
+                b"<<" => b"<<",
+                b">>" => b">>",
+                b"{" => b"{",
+                b"}" => b"}",
+                b"<" => b"<",
+                b">" => b">",
+                _ => b"",
+            };
+            return Token::Delim(static_slice);
+        }
     if let Some(rest) = raw.strip_prefix(b"(") {
         return Token::String(unescape_literal(rest));
     }
@@ -378,6 +390,25 @@ pub fn tokenize_content(raw: &[u8]) -> Vec<Operation> {
             i = j;
             continue;
         }
+        if b == b'<' && raw.get(i + 1) == Some(&b'<') {
+            // `<<` opens a dictionary; the token after it is not a hex string.
+            if !cur.is_empty() {
+                tokens.push(classify(&cur));
+                cur.clear();
+            }
+            tokens.push(Token::Delim(b"<<"));
+            i += 2;
+            continue;
+        }
+        if b == b'>' && raw.get(i + 1) == Some(&b'>') {
+            if !cur.is_empty() {
+                tokens.push(classify(&cur));
+                cur.clear();
+            }
+            tokens.push(Token::Delim(b">>"));
+            i += 2;
+            continue;
+        }
         if b == b'<' && raw.get(i + 1) != Some(&b'<') {
             if !cur.is_empty() {
                 tokens.push(classify(&cur));
@@ -418,7 +449,8 @@ pub fn tokenize_content(raw: &[u8]) -> Vec<Operation> {
 
     let mut ops: Vec<Operation> = Vec::new();
     let mut operands: Vec<Object> = Vec::new();
-    for t in tokens {
+    let mut it = tokens.into_iter().peekable();
+    while let Some(t) = it.next() {
         match t {
             Token::Number(n) => operands.push(Object::Real(n)),
             Token::Name(name) => operands.push(Object::Name(name.into_bytes())),
@@ -426,7 +458,35 @@ pub fn tokenize_content(raw: &[u8]) -> Vec<Operation> {
                 s,
                 lopdf::StringFormat::Literal,
             )),
-            Token::Delim => {}
+            Token::Delim(b"<<") => {
+                // An inline dictionary becomes one operand.
+                let mut dict = Dictionary::new();
+                let mut key: Option<Vec<u8>> = None;
+                for t in &mut it {
+                    match t {
+                        Token::Name(name) => key = Some(name.into_bytes()),
+                        Token::Number(n) => {
+                            if let Some(k) = key.take() {
+                                dict.set(k, Object::Real(n));
+                            }
+                        }
+                        Token::String(s) => {
+                            if let Some(k) = key.take() {
+                                dict.set(
+                                    k,
+                                    Object::String(s, lopdf::StringFormat::Literal),
+                                );
+                            }
+                        }
+                        Token::Delim(b">>") => break,
+                        Token::Delim(b"[") => { /* arrays are not needed here */ }
+                        Token::Delim(_) => {}
+                        _ => {}
+                    }
+                }
+                operands.push(Object::Dictionary(dict));
+            }
+            Token::Delim(_) => {}
             Token::Operator(op) => {
                 ops.push(Operation::new(&op, operands.clone()));
                 operands.clear();

@@ -59,6 +59,11 @@ struct Tos<'d> {
     items: Vec<Item<'d>>,
     /// `tos.clip_text`: the same glyphs, buffered for the clip pass.
     items_clip: Vec<Item<'d>>,
+    /// Where each buffered string starts, so `flush` can group the characters
+    /// into the spans MuPDF extracts one by one.
+    span_starts: Vec<usize>,
+    /// `tdev->metatext`: the marked-content metadata in force, outermost first.
+    metatext: Vec<super::actualtext::ActualText>,
     /// `Tr`: which of fill, stroke and clip the pending object uses.
     render: i32,
 }
@@ -80,6 +85,8 @@ impl<'d> Tos<'d> {
             bidi: 0,
             items: Vec::new(),
             items_clip: Vec::new(),
+            span_starts: Vec::new(),
+            metatext: Vec::new(),
             render: 0,
         }
     }
@@ -323,7 +330,7 @@ fn run<'d>(
                         eprintln!(
                             "    Tf {:?} -> {:?} code_bytes={:?}",
                             String::from_utf8_lossy(name),
-                            font.as_ref().map(|f| (&f.name, f.code_bytes)),
+                            font.as_ref().map(|f| (&f.name, f.code_bytes, f.ascender, f.descender)),
                             font.as_ref().map(|f| f.code_bytes)
                         );
                     }
@@ -428,7 +435,22 @@ fn run<'d>(
             "f" | "F" => paint(&mut paths, &*gs, Kind::Fill),
             "S" | "s" => paint(&mut paths, &*gs, Kind::Stroke),
             "B" | "B*" | "b" | "b*" => paint(&mut paths, &*gs, Kind::Both),
-            "sh" | "BDC" | "BMC" | "i" | "BI" => flush(doc, gs.ctm, tos, stext, mediabox),
+            "BDC" | "BMC" | "SP" | "MP" | "DP" => {
+                flush(doc, gs.ctm, tos, stext, mediabox);
+                if let Some(bytes) = actualtext_of(doc, operands) {
+                    if std::env::var_os("PDF_TO_MD_RAG_TEXT").is_some() {
+                        eprintln!("    ActualText {:?}", super::actualtext::decode(&bytes));
+                    }
+                    tos.metatext.push(super::actualtext::ActualText::new(
+                        super::actualtext::decode(&bytes),
+                    ));
+                }
+            }
+            "EMC" => {
+                flush(doc, gs.ctm, tos, stext, mediabox);
+                tos.metatext.pop();
+            }
+            "sh" | "i" | "BI" => flush(doc, gs.ctm, tos, stext, mediabox),
             "Do" => {
                 flush(doc, gs.ctm, tos, stext, mediabox);
                 let Some(Object::Name(name)) = operands.first() else {
@@ -497,6 +519,7 @@ fn flush(
 ) {
     let _ = doc;
     let items = std::mem::take(&mut tos.items);
+    let span_starts = std::mem::take(&mut tos.span_starts);
     let render = tos.render;
     let (filled, stroked, invisible) = match render {
         0 => (true, false, false),
@@ -543,12 +566,36 @@ fn flush(
             }
         }
     }
-    for item in &items {
+    let mut replaced: Vec<Option<char>> = vec![None; items.len()];
+    if let Some(at) = tos
+        .metatext
+        .iter_mut()
+        .rev()
+        .find(|m| !m.is_empty())
+    {
+        for (k, start) in span_starts.iter().enumerate() {
+            let end = span_starts
+                .get(k + 1)
+                .copied()
+                .unwrap_or(items.len());
+            let span: Vec<char> = items[*start..end].iter().map(|i| i.c).collect();
+            let out = at.extract(&span);
+            for (j, c) in out.iter().enumerate() {
+                if *start + j < items.len() {
+                    replaced[*start + j] = Some(*c);
+                }
+            }
+        }
+    }
+    for (n, item) in items.iter().enumerate() {
         // `fz_fill_text` applies the CTM to every buffered glyph.
-        let item = Item {
+        let mut item = Item {
             trm: multiply_pub(page_ctm, item.trm),
             ..item.clone()
         };
+        if let Some(c) = replaced[n] {
+            item.c = c;
+        }
         if invisible {
             emit(stext, &item, 0, mediabox);
         } else {
@@ -616,11 +663,36 @@ fn emit(stext: &mut Stext, item: &Item, pass: u32, mediabox: Rect) {
     );
 }
 
+/// The `/ActualText` of a marked-content point.
+///
+/// The tokenizer turns an inline dictionary into one operand, so the entry is
+/// looked up there; a dictionary behind a reference is resolved to look inside.
+fn actualtext_of(doc: &Document, operands: &[Object]) -> Option<Vec<u8>> {
+    for o in operands {
+        let dict = match o {
+            Object::Dictionary(d) => Some(d.clone()),
+            Object::Reference(id) => doc
+                .get_object(*id)
+                .ok()
+                .and_then(|obj| obj.as_dict().ok().cloned()),
+            _ => continue,
+        };
+        let Some(dict) = dict else {
+            continue;
+        };
+        if let Some(Object::String(bytes, _)) = dict.get(b"ActualText").ok() {
+            return Some(bytes.clone());
+        }
+    }
+    None
+}
+
 /// `pdf_show_string`: decode codes, then show each one.
 fn show_string(tos: &mut Tos, bytes: &[u8]) {
     let Some(font) = tos.font.clone() else {
         return;
     };
+    tos.span_starts.push(tos.items.len());
     if std::env::var_os("PDF_TO_MD_RAG_TEXT").is_some() {
         eprintln!("    string {:?} code_bytes={}", bytes, font.code_bytes);
     }

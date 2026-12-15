@@ -71,12 +71,52 @@ pub fn collect_rects(drawings: &[Drawing]) -> Vec<RectDetails> {
     out
 }
 
-/// The rectangle of any path made of a single `re` item.
+/// The rectangle of a path segment, as `segment_finished` finds one.
+///
+/// MuPDF walks a path as moves, lines, curves and closes, and every time a
+/// segment ends it checks whether that segment was a rectangle: a move and one
+/// axis-aligned line, or four points forming one. A `re` item walks as four
+/// points, so it always qualifies. Stroking widens the box by half the line
+/// width, which is what puts an underline under the glyphs.
 fn rectangle(d: &Drawing) -> Option<Rect> {
-    let [Item::Rect(r)] = d.items.as_slice() else {
-        return None;
+    let points = match d.items.as_slice() {
+        // `re`: a move and three lines over the four corners.
+        [Item::Rect(r)] => [
+            (r.0, r.1),
+            (r.2, r.1),
+            (r.2, r.3),
+            (r.0, r.3),
+        ],
+        // `m` followed by one line.
+        [Item::Line { p0, p1 }] => [*p0, *p1, *p1, *p0],
+        _ => return None,
     };
-    Some(*r)
+    let [p0, p1, p2, p3] = points;
+    let aligned = if matches!(d.items.as_slice(), [Item::Line { .. }]) {
+        // Two points: one coordinate shared is enough.
+        (p0.0 - p1.0).abs() < 1e-5 || (p0.1 - p1.1).abs() < 1e-5
+    } else {
+        // Four points: two vertical and two horizontal edges.
+        ((p0.0 - p1.0).abs() < 1e-5 && (p2.0 - p3.0).abs() < 1e-5)
+            || ((p0.0 - p3.0).abs() < 1e-5 && (p1.0 - p2.0).abs() < 1e-5)
+    };
+    if !aligned {
+        return None;
+    }
+    let mut rect = (
+        p0.0.min(p1.0).min(p2.0).min(p3.0),
+        p0.1.min(p1.1).min(p2.1).min(p3.1),
+        p0.0.max(p1.0).max(p2.0).max(p3.0),
+        p0.1.max(p1.1).max(p2.1).max(p3.1),
+    );
+    if matches!(d.kind, Kind::Stroke | Kind::Both) {
+        let half = d.width * 0.5;
+        rect.0 -= half;
+        rect.1 -= half;
+        rect.2 += half;
+        rect.3 += half;
+    }
+    Some(rect)
 }
 
 /// The colour a path is painted with: its fill when it fills, else its stroke.
@@ -294,9 +334,52 @@ mod tests {
         };
         let rects = collect_rects(&[d]);
         assert_eq!(rects.len(), 1);
-        assert_eq!(rects[0].from, (0.0, 11.0));
-        assert_eq!(rects[0].to, (100.0, 11.0));
-        assert_eq!(rects[0].thickness, 2.0);
+        // `segment_finished` widens a stroked rectangle by half the line width.
+        assert_eq!(rects[0].from, (-1.0, 11.0));
+        assert_eq!(rects[0].to, (101.0, 11.0));
+        assert_eq!(rects[0].thickness, 4.0);
+    }
+
+    #[test]
+    fn a_stroked_line_is_an_underline() {
+        // BADOK draws its underlines as a single horizontal line, not a rect.
+        let d = Drawing {
+            rect: (72.0, 260.5, 371.0, 260.5),
+            items: vec![Item::Line {
+                p0: (72.0, 260.5),
+                p1: (371.0, 260.5),
+            }],
+            kind: Kind::Stroke,
+            fill: None,
+            color: Some([0.0, 0.0, 0.0]),
+            width: 1.0,
+            close_path: None,
+            fill_opacity: 1.0,
+            stroke_opacity: 1.0,
+        };
+        let rects = collect_rects(&[d]);
+        assert_eq!(rects.len(), 1);
+        assert_eq!(rects[0].rect, (71.5, 260.0, 371.5, 261.0));
+        assert_eq!(rects[0].thickness, 1.0);
+    }
+
+    #[test]
+    fn a_diagonal_line_is_not_a_rectangle() {
+        let d = Drawing {
+            rect: (0.0, 0.0, 10.0, 10.0),
+            items: vec![Item::Line {
+                p0: (0.0, 0.0),
+                p1: (10.0, 10.0),
+            }],
+            kind: Kind::Stroke,
+            fill: None,
+            color: Some([0.0, 0.0, 0.0]),
+            width: 1.0,
+            close_path: None,
+            fill_opacity: 1.0,
+            stroke_opacity: 1.0,
+        };
+        assert!(collect_rects(&[d]).is_empty());
     }
 
     #[test]
