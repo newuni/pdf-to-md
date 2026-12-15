@@ -64,10 +64,13 @@ impl<'d> Font<'d> {
         let mut effective = dict.clone();
         if subtype == b"Type0" {
             let descendants = dict.get(b"DescendantFonts").ok()?.as_array().ok()?;
-            let Object::Reference(id) = descendants.first()? else {
-                return None;
-            };
-            effective = doc.get_object(*id).ok()?.as_dict().ok()?.clone();
+            let head = descendants.first()?;
+            effective = match head {
+                Object::Reference(id) => doc.get_object(*id).ok()?.as_dict().ok()?,
+                Object::Dictionary(_) => head.as_dict().ok()?,
+                _ => return None,
+            }
+            .clone();
         }
 
         let name = if type3 {
@@ -549,6 +552,39 @@ mod cid_tests {
             .expect("font dict")
             .clone();
         (doc, owned)
+    }
+
+    /// A Type0 font whose `/DescendantFonts` holds an inline dictionary.
+    ///
+    /// `DocumentoPruebasEtxeticV4.pdf` writes all three of its CID fonts that
+    /// way. Requiring a reference made `Font::load` give up, so no character at
+    /// all reached the stext device and every page came out empty.
+    fn inline_cid_font() -> (Document, Object) {
+        let mut descendant = Dictionary::new();
+        descendant.set(b"Subtype", Object::Name(b"CIDFontType2".to_vec()));
+        descendant.set(b"BaseFont", Object::Name(b"CIDFont+F1".to_vec()));
+        descendant.set(b"DW", Object::Real(1000.0));
+        let mut dict = Dictionary::new();
+        dict.set(b"Subtype", Object::Name(b"Type0".to_vec()));
+        dict.set(b"BaseFont", Object::Name(b"CIDFont+F1".to_vec()));
+        dict.set(
+            b"DescendantFonts",
+            Object::Array(vec![Object::Dictionary(descendant)]),
+        );
+        let mut doc = Document::with_version("1.7");
+        let id = doc.add_object(dict);
+        let obj = doc.get_object(id).expect("font object").clone();
+        (doc, obj)
+    }
+
+    #[test]
+    fn a_type0_font_with_an_inline_descendant_still_loads() {
+        let (doc, obj) = inline_cid_font();
+        let font = Font::load(&doc, &obj, (1, 0));
+        assert!(font.is_some(), "the inline descendant must resolve");
+        let font = font.expect("font");
+        assert_eq!(font.name, "CIDFont+F1");
+        assert_eq!(font.code_bytes, 2);
     }
 
     #[test]
