@@ -78,7 +78,7 @@ impl<'d> Font<'d> {
         let (ascender, descender) = metrics(doc, &effective, type3);
         let (span_flags, char_bold) = span_flags(&name);
         let encoding = font_encoding(doc, dict)?;
-        let bytes_per_code = code_bytes(&encoding);
+        let bytes_per_code = code_bytes(subtype == b"Type0");
         let (widths, default_width) = advance_widths(doc, &effective, type3);
         let wmode = scalar(&effective, b"WMode").unwrap_or(0.0) as i32;
 
@@ -147,14 +147,18 @@ fn font_encoding<'d>(doc: &'d Document, dict: &'d Dictionary) -> Option<lopdf::E
     patched.get_font_encoding_with_limit(doc, LIMIT).ok()
 }
 
-/// Bytes per character code: the CMap's codespace width.
-fn code_bytes(encoding: &lopdf::Encoding) -> usize {
-    match encoding {
-        // `pdf_new_identity_cmap(ctx, 0, 2)` for Identity-H: a ToUnicode CMap
-        // on a composite font reads two-byte codes. A simple font always gets
-        // `pdf_new_identity_cmap(ctx, 0, 1)`, whatever its /Encoding name is.
-        lopdf::Encoding::UnicodeMapEncoding(_) => 2,
-        _ => 1,
+/// Bytes per character code: the font's codespace width.
+///
+/// `pdf_load_font` in `source/fitz/font.c` builds a composite font's CMap with
+/// `pdf_new_identity_cmap(ctx, 0, 2)` and a simple font's with
+/// `pdf_new_identity_cmap(ctx, 0, 1)`. The subtype decides it, not the encoding
+/// `lopdf` reports: a simple font with a `/ToUnicode` CMap also comes back as a
+/// `UnicodeMapEncoding`, and reading it two bytes at a time split every code.
+fn code_bytes(composite: bool) -> usize {
+    if composite {
+        2
+    } else {
+        1
     }
 }
 
@@ -578,5 +582,44 @@ mod simple_encoding_tests {
             4,
             "one code per byte, not one per pair"
         );
+    }
+
+    /// A simple font whose only Unicode source is a `/ToUnicode` CMap still
+    /// reads one byte per code.
+    ///
+    /// `platmusica-prestec.pdf` draws its page number with an Aptos subset that
+    /// has no `/Encoding`; `lopdf` reports the ToUnicode CMap as a
+    /// `UnicodeMapEncoding`, and pairing two bytes per code made the advance of
+    /// every code fall back to the default width.
+    #[test]
+    fn a_tounicode_cmap_on_a_simple_font_reads_one_byte_codes() {
+        use lopdf::Stream;
+
+        let mut doc = Document::with_version("1.7");
+        let cmap = "/CIDInit /ProcSet findresource begin\n\
+                    12 dict begin\nbegincmap\n\
+                    /CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n\
+                    1 begincodespacerange\n<00><FF>\nendcodespacerange\n\
+                    1 beginbfrange\n<22><22><0031>\nendbfrange\n\
+                    endcmap\nCMapName currentdict /CMap defineresource pop\n\
+                    end\nend\n";
+        let mut cmap_dict = Dictionary::new();
+        cmap_dict.set(b"Length", Object::Integer(cmap.len() as i64));
+        let cmap_id = doc.add_object(Object::Stream(Stream::new(
+            cmap_dict,
+            cmap.as_bytes().to_vec(),
+        )));
+
+        let mut dict = Dictionary::new();
+        dict.set(b"Type", Object::Name(b"Font".to_vec()));
+        dict.set(b"Subtype", Object::Name(b"TrueType".to_vec()));
+        dict.set(b"BaseFont", Object::Name(b"AAAAAC+Aptos".to_vec()));
+        dict.set(b"ToUnicode", Object::Reference(cmap_id));
+        let id = doc.add_object(dict);
+
+        let obj = doc.get_object(id).expect("font object");
+        let font = Font::load(&doc, obj, id).expect("font");
+        assert_eq!(font.code_bytes, 1);
+        assert_eq!(font.codes(&[0x22, 0x22]).len(), 2);
     }
 }

@@ -20,6 +20,11 @@ pub use super::links::Link;
 ///
 /// Every span reports its own header level; the line takes the shallowest one
 /// it contains, so a line mixing a `#` and a `##` renders as a `#`.
+/// The first `n` characters of a string, for debug output.
+fn head(s: &str, n: usize) -> String {
+    s.chars().take(n).collect()
+}
+
 pub fn max_header_id(hdr: &IdentifyHeaders, spans: &[Span]) -> String {
     let mut ids: Vec<usize> = spans
         .iter()
@@ -150,7 +155,7 @@ pub fn write_text(
             let text: Vec<String> = l
                 .spans
                 .iter()
-                .map(|s| format!("b{}l{}{:04x} {:?}", s.block, s.line, s.char_flags, &s.text[..s.text.len().min(20)]))
+                .map(|s| format!("b{}l{}{:04x} {:?}", s.block, s.line, s.char_flags, head(&s.text, 20)))
                 .collect();
             eprintln!("  line {:?} {}", l.rect, text.join(" | "));
         }
@@ -331,7 +336,7 @@ pub fn write_text(
             if std::env::var_os("PDF_TO_MD_RAG_STYLES").is_some() {
                 eprintln!(
                     "    span {:?} char_flags={:04x} flags={:04x}",
-                    &s.text[..s.text.len().min(12)], s.char_flags, s.flags
+                    head(&s.text, 12), s.char_flags, s.flags
                 );
             }
             let highlight = s.char_flags & FZ_STEXT_HIGHLIGHT != 0;
