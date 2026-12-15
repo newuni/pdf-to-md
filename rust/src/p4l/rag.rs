@@ -16,7 +16,9 @@ use super::finder::{Settings, find_tables};
 use super::headers::IdentifyHeaders;
 use super::markdown::{Objects, Parms, output_images, output_tables, write_text};
 use super::page::run_page;
-use super::rect::{Rect, are_disjoint, contains, intersects, join, refine_boxes};
+use super::rect::{
+    Rect, are_disjoint, contains, intersect, intersects, join, refine_boxes,
+};
 use super::span::{self, Block, Span};
 use super::table::{CharInfo, Table, TableHeader};
 use super::text::Char;
@@ -398,8 +400,32 @@ fn image_rects(doc: &Document, page: &Dictionary, clip: Rect) -> Vec<Rect> {
         let area_b = (b.2 - b.0).abs() * (b.3 - b.1).abs();
         area_b.partial_cmp(&area_a).unwrap()
     });
+    let mut rects = sane_images(&rects, clip);
     rects.truncate(30);
     rects
+}
+
+/// Drop the images that cover nearly the whole clip.
+///
+/// An image filling 90% of the clip is the page background, not a figure:
+/// `pymupdf4llm` keeps the rest and lets the text through. `RISE` draws its
+/// cover image over the whole page, and keeping it made every line of page 0
+/// look like it sat inside a figure.
+fn sane_images(rects: &[Rect], clip: Rect) -> Vec<Rect> {
+    let max_size = (clip.2 - clip.0).abs() * (clip.3 - clip.1).abs() * 0.9;
+    let sane: Vec<Rect> = rects
+        .iter()
+        .filter(|r| {
+            let i = intersect((r.0, r.1, r.2, r.3), clip);
+            (i.2 - i.0).max(0.0) * (i.3 - i.1).max(0.0) < max_size
+        })
+        .copied()
+        .collect();
+    if sane.len() < rects.len() {
+        sane
+    } else {
+        rects.to_vec()
+    }
 }
 
 /// Port of `pdf_to_md.cli.convert_with_pymupdf4llm`.
@@ -443,5 +469,25 @@ struct NoImages;
 impl Objects for NoImages {
     fn save_image(&mut self, _p: &Parms, _i: usize) -> String {
         String::new()
+    }
+}
+#[cfg(test)]
+mod sane_images_tests {
+    use super::*;
+
+    /// An image covering the whole clip is the background, not a figure.
+    #[test]
+    fn an_image_filling_the_clip_is_dropped() {
+        let clip = (0.0, 0.0, 100.0, 100.0);
+        let rects = [(0.0, 0.0, 100.0, 100.0), (10.0, 10.0, 40.0, 40.0)];
+        assert_eq!(sane_images(&rects, clip), vec![(10.0, 10.0, 40.0, 40.0)]);
+    }
+
+    /// With no image reaching 90% of the clip, every one is kept.
+    #[test]
+    fn images_below_the_limit_are_all_kept() {
+        let clip = (0.0, 0.0, 100.0, 100.0);
+        let rects = [(0.0, 0.0, 50.0, 50.0), (60.0, 60.0, 90.0, 90.0)];
+        assert_eq!(sane_images(&rects, clip), rects);
     }
 }
