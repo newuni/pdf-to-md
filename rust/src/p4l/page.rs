@@ -39,6 +39,8 @@ struct Item<'d> {
     /// MuPDF's `fz_stext_char` flags for this pass.
     char_flags: u32,
     color: u32,
+    /// MuPDF's `glyph == -1`: a filler for a one-to-many ToUnicode mapping.
+    filler: bool,
 }
 
 /// `pdf_text_state` plus `pdf_text_object_state`.
@@ -64,6 +66,9 @@ struct Tos<'d> {
     span_starts: Vec<usize>,
     /// `tdev->metatext`: the marked-content metadata in force, outermost first.
     metatext: Vec<super::actualtext::ActualText>,
+    /// `tdev->last`: the char the metadata flush resumes from, in page
+    /// coordinates. `None` stands for `tdev->last.valid == 0`.
+    last: Option<Item<'d>>,
     /// `Tr`: which of fill, stroke and clip the pending object uses.
     render: i32,
 }
@@ -87,6 +92,7 @@ impl<'d> Tos<'d> {
             items_clip: Vec::new(),
             span_starts: Vec::new(),
             metatext: Vec::new(),
+            last: None,
             render: 0,
         }
     }
@@ -124,7 +130,7 @@ impl<'d> Tos<'d> {
     }
 
     /// Buffer one character code, plus the clip copy when `Tr` clips.
-    fn push(&mut self, c: char, trm: [f64; 6], adv: f64) {
+    fn push(&mut self, c: char, trm: [f64; 6], adv: f64, filler: bool) {
         let Some(font) = self.font.clone() else {
             return;
         };
@@ -137,6 +143,7 @@ impl<'d> Tos<'d> {
             font: font.clone(),
             char_flags: 0,
             color: 0,
+            filler,
         };
         self.items.push(item.clone());
         // `pdf_show_char`: the clip accumulator mirrors the text buffer when
@@ -437,6 +444,9 @@ fn run<'d>(
             "B" | "B*" | "b" | "b*" => paint(&mut paths, &*gs, Kind::Both),
             "BDC" | "BMC" | "SP" | "MP" | "DP" => {
                 flush(doc, gs.ctm, tos, stext, mediabox);
+                // `fz_stext_begin_metatext`: the previous metadata's leftover
+                // runes go out at the last position, not at the pen.
+                flush_leftovers(tos, stext, mediabox, false);
                 if let Some(bytes) = actualtext_of(doc, operands) {
                     if std::env::var_os("PDF_TO_MD_RAG_TEXT").is_some() {
                         eprintln!("    ActualText {:?}", super::actualtext::decode(&bytes));
@@ -448,6 +458,8 @@ fn run<'d>(
             }
             "EMC" => {
                 flush(doc, gs.ctm, tos, stext, mediabox);
+                // `fz_stext_end_metatext`: the leftover runes go out at the pen.
+                flush_leftovers(tos, stext, mediabox, true);
                 tos.metatext.pop();
             }
             "sh" | "i" | "BI" => flush(doc, gs.ctm, tos, stext, mediabox),
@@ -606,6 +618,37 @@ fn flush(
                 emit(stext, &item, 32, mediabox);
             }
         }
+        // `dev->last.valid = 1` in `do_extract`: this char is where the
+        // metadata flush resumes from.
+        tos.last = Some(item);
+    }
+}
+
+/// `flush_actualtext`: the metadata runes a span did not consume, emitted at
+/// the position the text left them. `at_pen` mirrors `fz_stext_end_metatext`,
+/// which moves `tdev->last.trm` onto the pen before flushing.
+fn flush_leftovers(tos: &mut Tos, stext: &mut Stext, mediabox: Rect, at_pen: bool) {
+    let Some(mut item) = tos.last.take() else {
+        return;
+    };
+    let Some(at) = tos.metatext.last_mut() else {
+        return;
+    };
+    if at.is_empty() {
+        return;
+    }
+    let runes: Vec<char> = at.rest().to_vec();
+    let (px, py) = stext.pen();
+    for (n, c) in runes.iter().enumerate() {
+        item.c = *c;
+        // `glyph = -2` for the first rune of a flush run, `-1` for the rest.
+        item.filler = n > 0;
+        item.adv = 0.0;
+        if at_pen {
+            item.trm[4] = px;
+            item.trm[5] = py;
+        }
+        emit(stext, &item, 16, mediabox);
     }
 }
 
@@ -642,12 +685,27 @@ fn flush_clip(
 }
 
 /// One character into the device, with the pass flags applied.
+/// `fz_add_stext_char`'s whitespace switch: without `FZ_STEXT_PRESERVE_WHITESPACE`
+/// every space-like code point becomes a plain space, and the rag pipeline
+/// never sets that flag.
+fn normalize_ws(c: char) -> char {
+    let n = c as u32;
+    if matches!(n, 0x09 | 0x20 | 0xA0 | 0x1680 | 0x180E | 0x202F | 0x205F | 0x3000)
+        || (0x2000..=0x200A).contains(&n)
+    {
+        ' '
+    } else {
+        c
+    }
+}
+
 fn emit(stext: &mut Stext, item: &Item, pass: u32, mediabox: Rect) {
     let _ = mediabox;
     let char_flags = item.char_flags | pass;
     let size = expansion(item.trm);
     stext.add_char(
-        item.c,
+        normalize_ws(item.c),
+        item.filler,
         item.trm,
         item.adv,
         size,
@@ -770,10 +828,10 @@ fn show_char(tos: &mut Tos, font: &Font, code: u32, text: &str) {
             tos.size, tos.scale, tos.char_tx, tos.tm, trm
         );
     }
-    tos.push(c, trm, adv);
+    tos.push(c, trm, adv, false);
     // One-to-many mappings add filler glyphs with no advance.
     for extra in text.chars().skip(1) {
-        tos.push(extra, trm, 0.0);
+        tos.push(extra, trm, 0.0, true);
     }
     tos.move_after_char();
     let _ = tsm;
@@ -1276,5 +1334,28 @@ mod tests {
         for (_, flags) in &chars {
             assert!(flags & 64 != 0, "mode 4 must mark CLIPPED");
         }
+    }
+
+    #[test]
+    fn every_space_like_code_becomes_a_plain_space() {
+        // The rag pipeline never sets FZ_STEXT_PRESERVE_WHITESPACE, so the
+        // whitespace switch in fz_add_stext_char applies to every char.
+        for c in [
+            '\t',
+            ' ',
+            '\u{a0}',
+            '\u{1680}',
+            '\u{180e}',
+            '\u{2000}',
+            '\u{2009}',
+            '\u{200a}',
+            '\u{202f}',
+            '\u{205f}',
+            '\u{3000}',
+        ] {
+            assert_eq!(normalize_ws(c), ' ', "{c:?} must become a space");
+        }
+        assert_eq!(normalize_ws('x'), 'x');
+        assert_eq!(normalize_ws('\u{200b}'), '\u{200b}', "zero-width space is not a space");
     }
 }

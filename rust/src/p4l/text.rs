@@ -106,6 +106,11 @@ impl Stext {
         self.blocks.iter().flat_map(|b| b.lines.iter())
     }
 
+    /// `dev->pen`: where the next character will be placed.
+    pub fn pen(&self) -> (f64, f64) {
+        self.pen
+    }
+
     /// Feed one character. `trm` is the text matrix in page coordinates,
     /// `adv` the advance in text-space units, `size` its expansion.
     ///
@@ -116,6 +121,7 @@ impl Stext {
     pub fn add_char(
         &mut self,
         c: char,
+        filler: bool,
         trm: [f64; 6],
         adv: f64,
         size: f64,
@@ -180,6 +186,21 @@ impl Stext {
                 }
                 ch.color = merge_color(ch.color, color);
             }
+            return;
+        }
+
+        // `glyph == -1`: a filler for a one-to-many ToUnicode mapping. MuPDF
+        // places it at the pen without advancing it, and never breaks a line
+        // for it; the pen keeps the position the real glyph left behind.
+        let on_line = self.current_line().is_some();
+        if filler && on_line {
+            let (px, py) = self.pen;
+            self.push_char(
+                c, &(px, py), &(px, py), trm, size, font, flags, char_flags, color,
+                ascender, descender, 0,
+            );
+            self.lastchar = c;
+            self.lastbidi = bidi;
             return;
         }
 

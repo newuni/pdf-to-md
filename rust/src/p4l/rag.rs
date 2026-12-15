@@ -361,6 +361,7 @@ fn page_output(
         md += &b;
         md += &c;
     }
+    md = md.replace(" ,", ",").replace("-\n", "");
     md += &output_tables(&mut p, None, &mut NoImages);
     md += &output_images(&mut p, None, true, &mut NoImages);
 

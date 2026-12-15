@@ -218,6 +218,7 @@ mod tests {
             let (ascender, descender) = (ch.ascender, ch.descender);
             stext.add_char(
                 c,
+                false,
                 [1.0, 0.0, 0.0, 1.0, x, 20.0],
                 5.0,
                 10.0,
