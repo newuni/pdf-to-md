@@ -130,7 +130,14 @@ fn convert_one(opts: &ConvertOptions, input_pdf: &Path, output_md: &Path) -> Res
             enable_ocr: opts.image_ocr,
         },
     )?;
-    let md = render_images(&ir, opts.images_dir.as_deref())?;
+    // Cada PDF serializa sus imágenes en su propio subdirectorio, con el stem
+    // del PDF: sin eso, dos documentos cuyos idempiecen en 0 se sobrescriben
+    // los PNG entre sí.
+    let images = opts
+        .images_dir
+        .as_deref()
+        .map(|dir| dir.join(input_pdf.file_stem().unwrap_or_default()));
+    let md = render_images(&ir, images.as_deref(), output_md)?;
     util::atomic_write_text(output_md, &md).context("writing output")?;
     Ok(())
 }
@@ -138,9 +145,9 @@ fn convert_one(opts: &ConvertOptions, input_pdf: &Path, output_md: &Path) -> Res
 /// Renderiza el IR con el serializador que corresponda: a disco si se pidió un
 /// `--images-dir`, y con el ancla `#img-N` si no, para no dejar efectos
 /// secundarios en el directorio actual.
-fn render_images(ir: &ir::Document, images_dir: Option<&Path>) -> Result<String> {
+fn render_images(ir: &ir::Document, images_dir: Option<&Path>, md: &Path) -> Result<String> {
     match images_dir {
-        Some(dir) => md::render_with(ir, &mut md::DiskSerializer::new(dir))
+        Some(dir) => md::render_with(ir, &mut md::DiskSerializer::new(dir, md))
             .map_err(anyhow::Error::msg)
             .context("serializando las imágenes"),
         None => Ok(md::render(ir)),

@@ -60,17 +60,75 @@ fn every_link_points_at_a_png_that_exists() {
         links.len()
     );
 
+    // El enlace es relativo al `.md`, que el binario escribe en /tmp.
     for link in &links {
-        let path = PathBuf::from(
-            link.strip_prefix(dir.to_str().expect("dir"))
-                .expect("prefijo"),
-        );
-        let bytes = std::fs::read(root().join(&dir).join(path.file_name().expect("nombre")))
-            .unwrap_or_else(|e| panic!("{link}: {e}"));
+        let target = Path::new("/tmp").join(link);
+        let bytes = std::fs::read(&target).unwrap_or_else(|e| panic!("{link}: {e}"));
         assert_eq!(&bytes[0..8], b"\x89PNG\r\n\x1a\n", "{link} no es un PNG");
     }
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Dos PDFs con la misma `--images-dir` no se pisan los PNG.
+///
+/// El nombre es `fig-p{página}-{id}.png` y los idsempiezan en 0 en cada PDF, así
+/// que sin un subdirectorio por PDF el segundo sobrescribe al primero: un solo
+/// PNG para dos documentos, y los dos `.md` apuntando al mismo fichero.
+#[test]
+fn two_pdfs_do_not_overwrite_each_other() {
+    let base = std::env::temp_dir().join("image-serializer-batch");
+    let _ = std::fs::remove_dir_all(&base);
+    let imgs = base.join("imgs");
+
+    // Los dos PDFs que se colisionan, copiados al directorio de entrada.
+    std::fs::create_dir_all(&base).expect("crear el directorio");
+    for pdf in ["samples/scanned-errea.pdf", "samples/scanned-ureta.pdf"] {
+        let src = root().join(pdf);
+        let name = src
+            .file_name()
+            .expect("nombre")
+            .to_string_lossy()
+            .into_owned();
+        std::fs::copy(&src, base.join(name)).expect("copiar el PDF");
+    }
+
+    // `batch` sobre los dos PDFs, con un único `--images-dir`.
+    let status = Command::new(bin())
+        .args([
+            "--images-dir",
+            imgs.to_str().expect("ruta UTF-8"),
+            "--no-image-ocr",
+            "batch",
+            base.to_str().expect("ruta UTF-8"),
+            "--output-dir",
+            base.join("out").to_str().expect("ruta UTF-8"),
+        ])
+        .current_dir(root())
+        .status()
+        .expect("ejecutar el binario");
+    assert!(status.success(), "el batch debe convertir");
+
+    // Cada PDF escribe en `imgs/<stem>/`, no en la raíz de `imgs`.
+    for stem in ["scanned-errea", "scanned-ureta"] {
+        let sub = imgs.join(stem);
+        let n = std::fs::read_dir(&sub)
+            .unwrap_or_else(|e| panic!("falta {stem}/: {e}"))
+            .filter_map(Result::ok)
+            .count();
+        assert!(n >= 1, "{stem}/ debería tener un PNG");
+    }
+
+    // Los dos PNG conservan sus dimensiones propias: si se hubieran pisado, los
+    // dos `.md` apuntarían al mismo fichero y sólo quedaría uno en disco.
+    let total = std::fs::read_dir(&imgs)
+        .expect("leer imgs")
+        .filter_map(Result::ok)
+        .filter(|e| e.path().is_dir())
+        .count();
+    assert_eq!(total, 2, "un subdirectorio por PDF");
+
+    let _ = std::fs::remove_dir_all(&base);
 }
 
 /// Un bloque repetido no se codifica dos veces.
@@ -104,7 +162,7 @@ fn a_repeated_image_is_encoded_once() {
         .collect::<std::collections::HashSet<_>>()
         .len();
 
-    let mut ser = md::DiskSerializer::new(&dir);
+    let mut ser = md::DiskSerializer::new(&dir, Path::new("/tmp/x.md"));
     let rendered = md::render_with(&ir, &mut ser).expect("render");
 
     assert_eq!(

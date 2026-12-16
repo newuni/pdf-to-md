@@ -6,7 +6,7 @@
 //! ambos antes de cambiar el backend por defecto.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::ir::{self, BlockKind, Document};
 use crate::p4l::font::{
@@ -43,6 +43,21 @@ impl ImageSerializer for AnchorSerializer {
     fn serialize(&mut self, _page: usize, img: &ir::Image) -> Result<String, String> {
         Ok(format!("#img-{}", img.id + 1))
     }
+}
+
+/// La ruta `png` relativa al directorio del `.md` `base`, con `/` como
+/// separador incluso en Windows.
+fn relative_link(base: &Path, png: &Path) -> Result<String, String> {
+    let dir = base.parent().unwrap_or(Path::new(""));
+    let rest = png.strip_prefix(dir).map_err(|e| e.to_string())?;
+    let mut out = String::new();
+    for part in rest {
+        out.push_str(&part.to_string_lossy());
+        out.push('/');
+    }
+    // El último `/` no hace falta.
+    out.pop();
+    Ok(out)
 }
 
 /// Convierte un raster del IR a `DynamicImage`, o `None` si los datos no cuadran
@@ -113,8 +128,9 @@ impl ImageSerializer for DiskSerializer {
             )
             .map_err(|e| format!("codificar PNG de {name}: {e}"))?;
 
-        // El Markdown apunta con `/` aunque en Windows el fichero use `\`.
-        let link = format!("{}/{}", self.dir.display(), name);
+        // Sin base común se emite la ruta absoluta, que al menos funciona.
+        let link = relative_link(&self.md, &path)
+            .unwrap_or_else(|_| format!("{}/{}", self.dir.display(), name));
         self.seen.insert(img.id, link.clone());
         self.encoded += 1;
         Ok(link)
@@ -128,6 +144,10 @@ impl ImageSerializer for DiskSerializer {
 #[derive(Debug)]
 pub struct DiskSerializer {
     dir: PathBuf,
+    /// El `.md` que se está renderizando. El enlace se calcula relativo a su
+    /// directorio, para que funcione aunque el Markdown y los PNG no cuelguen
+    /// del mismo sitio.
+    md: PathBuf,
     /// Imagen ya serializada, por `ir::Image::id`.
     seen: HashMap<u32, String>,
     /// PNG codificados de verdad. Sin deduplicación coincidiría con el número
@@ -137,9 +157,13 @@ pub struct DiskSerializer {
 
 impl DiskSerializer {
     /// Crea el serializador sobre `dir`, sin escribir nada aún.
-    pub fn new(dir: impl Into<PathBuf>) -> Self {
+    ///
+    /// `md` es el `.md` que se está renderizando; los enlaces se emiten
+    /// relativos al directorio donde vive, no al actual.
+    pub fn new(dir: impl Into<PathBuf>, md: impl Into<PathBuf>) -> Self {
         Self {
             dir: dir.into(),
+            md: md.into(),
             seen: HashMap::new(),
             encoded: 0,
         }
@@ -166,7 +190,7 @@ pub fn render_with<S: ImageSerializer>(
 ) -> Result<String, String> {
     let mut out = String::new();
     for (i, page) in doc.pages.iter().enumerate() {
-        for b in page.blocks.iter() {
+        for b in &page.blocks {
             match b.kind {
                 BlockKind::Text => {
                     // REQ-MD-9: una cabecera o un pie repetido no se emite.
