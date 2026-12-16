@@ -1,0 +1,7 @@
+# Configuración de clippy que acompaña al bloque [lints] de `Cargo.toml`.
+#
+# `allow-*-in-tests` viene del `lints/clippy.toml` de BeautifulRust: en un test
+# el pánico *es* la aserción, así que `unwrap_used` sólo tiene sentido en el
+# código de producción.
+allow-unwrap-in-tests = true
+allow-print-in-tests = true

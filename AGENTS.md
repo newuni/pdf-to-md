@@ -51,6 +51,20 @@ out. No Python at runtime, no external binaries, no network.
 - Prefer small, testable helpers over long procedural flows in `main()`.
 - Specs under `wiki/specs/` are normative; code and spec must agree.
 
+## Mechanical Guards
+
+Rules the toolchain can check live in the toolchain, not in the prompt:
+
+- `Cargo.toml` carries the BeautifulRust `lints.toml` (base) with the cast family
+  allowed, since those are legitimate annotations in a geometry interpreter.
+- `clippy.toml` allows `unwrap` and `print` in tests, where a panic is the assertion.
+- `rustfmt.toml` pins only `edition`, so `cargo fmt --check` does not depend on
+  the rustfmt version.
+- CI runs `cargo fmt --check` as a hard gate and `cargo clippy --all-targets`
+  warn-only: 545 warnings remain, led by `unwrap_used` (57). `-D warnings` would
+  be red today; burning them down is `v0.2` work.
+- `unsafe_code = "forbid"` is the one hard lint: the crate uses no `unsafe`.
+
 ## Testing
 
 - `cargo test` covers the library and the integration tests under `tests/`.
@@ -74,6 +88,8 @@ out. No Python at runtime, no external binaries, no network.
 - Prefer in-memory processing; audit temporary files when adding features.
 
 ## Skills
+
+Installed in `.agents/skills/` (from `morganlinton/BeautifulRust`, MIT):
 
 - `rust-best-practices` when writing new extraction or rendering code.
 - `rust-review` before a large commit or a PR.
