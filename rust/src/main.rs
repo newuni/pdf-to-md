@@ -301,8 +301,11 @@ fn run_batch(opts: &ConvertOptions, batch: &BatchOptions) -> i32 {
     }
 
     let workers = batch.workers.max(1) as usize;
+    // El contador arranca en 0: `fetch_add` devuelve el valor *anterior*, así
+    // que inicializarlo en `planned.len()` haría que el primer hilo viera
+    // inmediatamente un índice fuera de rango y no convertiera nada.
     let queue =
-        std::sync::Arc::new(std::sync::atomic::AtomicUsize::from(planned.len()));
+        std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let planned = std::sync::Arc::new(planned);
     let results = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let opts = std::sync::Arc::new(opts.clone());
