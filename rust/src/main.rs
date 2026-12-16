@@ -3,7 +3,7 @@
 
 mod cli;
 
-use pdf_to_md::{docling, engine, extract, inject, md, p4l, poppler, util};
+use pdf_to_md::{docling, engine, extract, inject, md, poppler, util};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
@@ -90,10 +90,6 @@ fn run() -> i32 {
             ref input_pdf,
             json: _,
         } => emit_ir(input_pdf),
-        Command::Md {
-            ref input_pdf,
-            ref output_md,
-        } => emit_md(input_pdf, output_md.as_deref().map(std::path::Path::new)),
         Command::Batch {
             inputs,
             output_dir,
@@ -170,11 +166,29 @@ fn convert_one(
             opts.text_threshold,
         )?,
         Backend::Pymupdf4llm | Backend::Auto => {
-            p4l::rag::convert_with_pymupdf4llm(&input_str)?
+            // La ruta por defecto: el PDF entra en el IR y el IR sale a
+            // Markdown. La OCR de imágenes viaja dentro del propio IR.
+            let doc = engine::bind(input_pdf)?;
+            let ir = engine::extract_with_options(
+                &doc,
+                &engine::ExtractOptions {
+                    ocr_min_chars: if opts.image_ocr {
+                        opts.image_ocr_min_chars
+                    } else {
+                        usize::MAX
+                    },
+                },
+            )?;
+            md::render(&ir)
         }
     };
 
-    let md = apply_image_ocr_if_enabled(&input_str, &md, opts)?;
+    let md = match opts.backend {
+        Backend::Poppler | Backend::Docling => {
+            apply_image_ocr_if_enabled(&input_str, &md, opts)?
+        }
+        Backend::Pymupdf4llm | Backend::Auto => md,
+    };
     util::atomic_write_text(output_md, &md).context("writing output")?;
     Ok(())
 }
@@ -246,48 +260,6 @@ fn emit_ir(input_pdf_str: &str) -> i32 {
         Err(e) => {
             util::warn(&format!("IR a JSON: {e}"));
             1
-        }
-    }
-}
-
-/// Renderiza el IR a Markdown (subcomando `md`).
-fn emit_md(input_pdf_str: &str, output: Option<&std::path::Path>) -> i32 {
-    let input_pdf = match resolve_input_path(input_pdf_str) {
-        Ok(p) => p,
-        Err(e) => {
-            util::warn(&format!("{e}"));
-            return 1;
-        }
-    };
-    let doc = match engine::bind(&Path::new(&input_pdf)) {
-        Ok(d) => d,
-        Err(e) => {
-            util::warn(&format!("{e}"));
-            return 1;
-        }
-    };
-    let ir = match engine::extract(&doc) {
-        Ok(ir) => ir,
-        Err(e) => {
-            util::warn(&format!("{e}"));
-            return 1;
-        }
-    };
-    let md = md::render(&ir);
-    match output {
-        Some(path) => match util::atomic_write_text(path, &md) {
-            Ok(()) => {
-                println!("Converted '{input_pdf_str}' -> '{}'", path.display());
-                0
-            }
-            Err(e) => {
-                util::warn(&format!("escribiendo {}: {e}", path.display()));
-                1
-            }
-        },
-        None => {
-            print!("{md}");
-            0
         }
     }
 }

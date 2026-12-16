@@ -26,8 +26,19 @@ ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_BIN = ROOT / "rust" / "target" / "release" / "pdf-to-md"
 
 
+ANCHOR = re.compile(
+    r"(?:<!--\s*page=\d+\s*-->|---\s*end of page=\d+\s*---)"
+)
+
+
 def normalize(text: str) -> str:
-    """NFKC y colapsa espacios, como `cleanup::normalize_for_match`."""
+    """NFKC y colapsa espacios, como `cleanup::normalize_for_match`.
+
+    Las anclas de página se quitan antes: el oráculo `pymupdf4llm` no las
+    emite y su formato tampoco es objetivo (`000-vision`), así que sólo se
+    compara el texto.
+    """
+    text = ANCHOR.sub("", text)
     text = unicodedata.normalize("NFKC", text)
     text = re.sub(r"[ \t]+", " ", text)
     text = re.sub(r"\n{2,}", "\n", text)

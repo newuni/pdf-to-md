@@ -106,13 +106,6 @@ pub enum Command {
         #[arg(long, default_value_t = true)]
         json: bool,
     },
-    /// Render Markdown from the IR (the path `convert` will take).
-    Md {
-        /// Input PDF path.
-        input_pdf: String,
-        /// Output Markdown path (default: stdout).
-        output_md: Option<String>,
-    },
     /// Convert all PDFs found under one or more directories.
     Batch {
         /// Input directories (or individual PDF files).
@@ -201,7 +194,7 @@ pub fn normalize_argv_for_subcommands(argv: Vec<String>) -> Vec<String> {
 
     if matches!(
         argv[first_pos].as_str(),
-        "convert" | "batch" | "ir" | "md"
+        "convert" | "batch" | "ir"
     ) {
         return argv;
     }

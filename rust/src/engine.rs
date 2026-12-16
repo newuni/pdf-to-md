@@ -142,8 +142,22 @@ fn ir_table(
     }
 }
 
-/// Mínimo de caracteres alineado con `--image-ocr-min-chars` del CLI.
-const OCR_MIN_CHARS: usize = 80;
+/// Las opciones con las que se construye el IR.
+#[derive(Clone)]
+pub struct ExtractOptions {
+    /// Mínimo de caracteres alfanuméricos para adjuntar un bloque OCR a una
+    /// imagen. Por encima de cualquier texto posible (`usize::MAX`) la OCR
+    /// se desactiva por completo.
+    pub ocr_min_chars: usize,
+}
+
+impl Default for ExtractOptions {
+    fn default() -> Self {
+        Self {
+            ocr_min_chars: 80,
+        }
+    }
+}
 
 /// Un span del IR con estilo y enlace. El nivel de encabezado se asigna al
 /// final, cuando el histograma de tamaños está completo.
@@ -203,8 +217,16 @@ fn mark_repeated(pages: &mut [crate::ir::Page]) {
     }
 }
 
-/// Construye el IR completo de un PDF (spec 002).
+/// Construye el IR completo de un PDF (spec 002) con las opciones por defecto.
 pub fn extract(doc: &Document) -> Result<crate::ir::Document> {
+    extract_with_options(doc, &ExtractOptions::default())
+}
+
+/// Construye el IR completo de un PDF (spec 002).
+pub fn extract_with_options(
+    doc: &Document,
+    opts: &ExtractOptions,
+) -> Result<crate::ir::Document> {
     use crate::ir::*;
 
     let ids: Vec<ObjectId> = doc.get_pages().values().copied().collect();
@@ -345,7 +367,7 @@ pub fn extract(doc: &Document) -> Result<crate::ir::Document> {
                     Some(e) => crate::extract::recognize_image(
                         e,
                         &raw,
-                        OCR_MIN_CHARS,
+                        opts.ocr_min_chars,
                         &mut seen_ocr,
                     )
                     .context("OCR de imagen en el IR")?,

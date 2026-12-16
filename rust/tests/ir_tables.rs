@@ -139,7 +139,7 @@ fn the_markdown_stage_renders_a_table_from_the_ir() {
         .and_then(|b| b.table.as_ref())
         .expect("una tabla");
 
-    let md = pdf_to_md::p4l::markdown::ir_table_markdown(table);
+    let md = pdf_to_md::md::table_markdown(table);
 
     assert!(md.starts_with('|'), "la cabecera no es una fila GFM: {md}");
     assert!(md.contains("---"), "falta el separador GFM");

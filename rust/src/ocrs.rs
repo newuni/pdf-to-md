@@ -10,6 +10,15 @@ use rten::Model;
 const DETECTION: &[u8] = include_bytes!("../models/text-detection.onnx");
 const RECOGNITION: &[u8] = include_bytes!("../models/text-recognition.onnx");
 
+/// Si el motor OCR llegó a instanciarse alguna vez (REQ-IR-9).
+static LOADED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// `true` cuando `engine()` ya cargó los modelos. Un PDF de texto puro no
+/// debe activarlo.
+pub fn is_initialized() -> bool {
+    LOADED.load(std::sync::atomic::Ordering::SeqCst)
+}
+
 /// Construye el motor con los modelos incrustados.
 pub fn engine() -> Result<OcrEngine> {
     let detection = Model::load_static_slice(DETECTION)
@@ -21,7 +30,9 @@ pub fn engine() -> Result<OcrEngine> {
         recognition_model: Some(recognition),
         ..Default::default()
     };
-    OcrEngine::new(params).context("motor OCR")
+    let engine = OcrEngine::new(params).context("motor OCR")?;
+    LOADED.store(true, std::sync::atomic::Ordering::SeqCst);
+    Ok(engine)
 }
 
 /// Reconoce el texto de un raster RGB.
