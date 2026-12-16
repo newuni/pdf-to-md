@@ -144,7 +144,10 @@ fn build_spans(line: &MuLine, block: usize, line_no: usize) -> Vec<Span> {
             });
         } else {
             span_acc = union(span_acc, bbox);
-            let last = out.last_mut().unwrap();
+            // La rama `if` de arriba acaba de hacer `push`: `out` no puede estar vacía.
+            let last = out
+                .last_mut()
+                .expect("la rama contraria acaba de hacer push");
             last.text.push(ch.c);
             last.chars.push(SpanChar {
                 c: ch.c,

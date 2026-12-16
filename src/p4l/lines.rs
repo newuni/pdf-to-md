@@ -85,7 +85,8 @@ pub fn get_raw_lines(
     let mut lrect = spans[0].bbox;
 
     for s in spans.iter().skip(1) {
-        let prev = line.last().unwrap().bbox;
+        // `line` arranca con un span, así que nunca está vacío.
+        let prev = line.last().expect("la línea arranca con un span").bbox;
         let close =
             (s.bbox.3 - prev.3).abs() <= tolerance || (s.bbox.1 - prev.1).abs() <= tolerance;
         if close {

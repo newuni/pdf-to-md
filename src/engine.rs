@@ -88,12 +88,19 @@ fn page_tables(
         }
         out.push(table);
     }
+    // Las coordenadas vienen del flujo de contenido y pueden ser NaN, así que la
+    // comparación se completa con `Equal` en vez de pánico.
     out.sort_by(|a, b| {
         a.bbox()
             .0
             .partial_cmp(&b.bbox().0)
-            .unwrap()
-            .then(a.bbox().1.partial_cmp(&b.bbox().1).unwrap())
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then(
+                a.bbox()
+                    .1
+                    .partial_cmp(&b.bbox().1)
+                    .unwrap_or(std::cmp::Ordering::Equal),
+            )
     });
     out
 }
@@ -303,7 +310,8 @@ pub fn extract_with_options(doc: &Document, opts: &ExtractOptions) -> Result<cra
                     let text: String = kept.iter().collect();
                     if !text.trim().is_empty() {
                         spans_out.push(styled_span(span, &text, &links));
-                        spans_out.last_mut().unwrap().line = line_no;
+                        // La línea anterior acaba de hacer `push`.
+                        spans_out.last_mut().expect("acabamos de hacer push").line = line_no;
                     }
                 }
                 for (size, n) in crate::p4l::headers::count_spans(&line.spans) {

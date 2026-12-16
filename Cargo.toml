@@ -57,7 +57,7 @@ all = { level = "warn", priority = -1 }
 pedantic = { level = "warn", priority = -1 }
 
 # Panics: return errors, and give every intentional panic a reason.
-unwrap_used = "warn"                     # use ?, or expect("why this cannot fail")
+unwrap_used = "deny"                     # use ?, or expect("why this cannot fail")
 expect_used = "allow"                    # expect with a reason is the sanctioned form
 panic_in_result_fn = "warn"              # a fn returning Result shouldn't also panic
 missing_panics_doc = "allow"              # [lib] document reachable panics under # Panics

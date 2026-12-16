@@ -144,11 +144,15 @@ fn join_rects_phase2(bboxes: &[Rect]) -> Vec<Rect> {
 
     let mut new_rects = vec![prects[0]];
     for r in prects.iter().skip(1) {
-        let r0 = new_rects.last_mut().unwrap();
+        // `new_rects` arranca con `prects[0]`, así que nunca está vacío.
+        let r0 = new_rects
+            .last_mut()
+            .expect("new_rects arranca con un rectángulo");
         let joins =
             (r.0 - r0.0).abs() <= 3.0 && (r.2 - r0.2).abs() <= 3.0 && (r0.3 - r.1).abs() <= 10.0;
         if joins {
-            *r0 = join(&[*r0, *r]).unwrap();
+            // `join` sólo devuelve `None` con un slice vacío, y éste tiene dos.
+            *r0 = join(&[*r0, *r]).expect("el slice tiene dos rectángulos");
             continue;
         }
         new_rects.push(*r);
@@ -191,7 +195,8 @@ fn join_rects_phase3(bboxes: &[Rect], path_rects: &[Rect]) -> Vec<Rect> {
                     i -= 1;
                     continue;
                 }
-                let temp = join(&[prect0, prect1]).unwrap();
+                // `join` sólo devuelve `None` con un slice vacío, y éste tiene dos.
+                let temp = join(&[prect0, prect1]).expect("el slice tiene dos rectángulos");
                 let mut all = prects.clone();
                 all.extend_from_slice(&new_rects);
                 let test = touching_set(&all, temp);
@@ -290,7 +295,7 @@ pub fn column_boxes(page: &Page) -> Vec<Rect> {
             }
             let lbbox = line_bbox(line);
             srect = Some(match srect {
-                Some(s) => join(&[s, lbbox]).unwrap(),
+                Some(s) => join(&[s, lbbox]).expect("el slice tiene dos rectángulos"),
                 None => lbbox,
             });
         }
@@ -331,7 +336,8 @@ pub fn column_boxes(page: &Page) -> Vec<Rect> {
             if in_bbox(*nbb, &path_rects) != in_bbox(*bb, &path_rects) {
                 continue;
             }
-            let joined = join(&[*bb, *nbb]).unwrap();
+            // `join` sólo devuelve `None` con un slice vacío, y éste tiene dos.
+            let joined = join(&[*bb, *nbb]).expect("el slice tiene dos rectángulos");
             let list: Vec<Option<Rect>> = nblocks.iter().map(|r| Some(*r)).collect();
             // `can_extend` skips the block being extended, so pass `nbb`: the
             // candidate `bb` is not among `nblocks` and would never match.

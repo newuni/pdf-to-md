@@ -141,7 +141,13 @@ impl WordExtractor {
                     out.push(current.clone());
                     current.clear();
                 }
-            } else if !current.is_empty() && self.begins_new_word(current.last().unwrap(), c) {
+            } else if !current.is_empty()
+                // La condición ya exige `!current.is_empty()`.
+                && self.begins_new_word(
+                    current.last().expect("current no está vacío"),
+                    c,
+                )
+            {
                 out.push(current.clone());
                 current = vec![c.clone()];
             } else {

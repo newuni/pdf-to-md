@@ -46,6 +46,17 @@ impl Placement {
 }
 
 /// Port of the size filters applied to `page.get_image_rects` results.
+/// Orden total de dos claves de `Placement`, con NaN empatado.
+///
+/// Las coordenadas vienen del flujo de contenido y pueden ser NaN, y
+/// `partial_cmp` devuelve `None` con ellas; empatarlas evita el pánico y deja el
+/// orden definido para el resto.
+fn cmp_placement(a: &Placement, b: &Placement) -> std::cmp::Ordering {
+    (a.y0, a.x0, a.xref)
+        .partial_cmp(&(b.y0, b.x0, b.xref))
+        .unwrap_or(std::cmp::Ordering::Equal)
+}
+
 pub fn keep_placement(p: &Placement, page_area: f64) -> bool {
     if p.width() < 120.0 || p.height() < 80.0 {
         return false;
@@ -567,11 +578,7 @@ pub fn image_placements(
         }
     }
 
-    placements.sort_by(|a, b| {
-        (a.y0, a.x0, a.xref)
-            .partial_cmp(&(b.y0, b.x0, b.xref))
-            .unwrap()
-    });
+    placements.sort_by(cmp_placement);
     Ok(placements)
 }
 
@@ -1071,6 +1078,36 @@ mod tests {
         let ctm = [0.0, 1.0, -1.0, 0.0, 5.0, 5.0];
         let bbox = unit_square_bbox(ctm);
         assert_eq!(bbox, (4.0, 5.0, 5.0, 6.0));
+    }
+
+    fn placement(y0: f64, xref: u16) -> Placement {
+        Placement {
+            xref: (1, xref),
+            x0: 0.0,
+            y0,
+            x1: 10.0,
+            y1: 10.0,
+        }
+    }
+
+    /// Un NaN en `y0` no puede hacer panificar el orden.
+    ///
+    /// Las coordenadas salen del flujo de contenido, así que NaN es alcanzable;
+    /// `partial_cmp` devuelve `None` con él y el `unwrap()` que había panificaba.
+    #[test]
+    fn a_nan_coordinate_does_not_panic_the_sort() {
+        let nan = placement(f64::NAN, 1);
+        let normal = placement(10.0, 2);
+        let mut sorted = vec![normal.clone(), nan.clone()];
+        sorted.sort_by(cmp_placement);
+        // Con NaN la comparación empata en vez de panificar...
+        assert_eq!(cmp_placement(&nan, &normal), std::cmp::Ordering::Equal);
+        assert_eq!(cmp_placement(&normal, &nan), std::cmp::Ordering::Equal);
+        // ...y sin NaN el orden se conserva.
+        assert_eq!(
+            cmp_placement(&normal, &placement(20.0, 3)),
+            std::cmp::Ordering::Less
+        );
     }
 
     #[test]

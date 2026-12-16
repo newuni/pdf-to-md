@@ -332,10 +332,14 @@ fn run_batch(opts: &ConvertOptions, batch: &BatchOptions) -> i32 {
                 Ok(()) => ("converted", String::new()),
                 Err(e) => ("failed", e.to_string()),
             };
-            results
-                .lock()
-                .unwrap()
-                .push((status, pdf.clone(), out.clone(), msg.clone()));
+            // Un hilo que panifique envenena el mutex; `map_err` recupera el
+            // contador en vez de perder la cuenta.
+            results.lock().unwrap_or_else(|e| e.into_inner()).push((
+                status,
+                pdf.clone(),
+                out.clone(),
+                msg.clone(),
+            ));
             if verbose {
                 let extra = if msg.is_empty() {
                     String::new()
@@ -350,7 +354,7 @@ fn run_batch(opts: &ConvertOptions, batch: &BatchOptions) -> i32 {
         t.join().ok();
     }
 
-    let results = results.lock().unwrap().clone();
+    let results = results.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let converted = results.iter().filter(|r| r.0 == "converted").count();
     let failed = results.iter().filter(|r| r.0 == "failed").count();
     let skipped = results.iter().filter(|r| r.0 == "skipped").count();

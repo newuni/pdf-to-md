@@ -1,18 +1,14 @@
 //! Scratch experiment: dump embedded images of a PDF via lopdf.
 use lopdf::{Document, Object};
 
-fn main() {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     let path = std::env::args().nth(1).expect("pdf path");
-    let doc = Document::load(&path).expect("load");
+    let doc = Document::load(&path)?;
     let pages = doc.get_pages();
     println!("pages: {}", pages.len());
 
     for (pageno, page_id) in pages.iter().take(3) {
-        let page = doc
-            .get_object(*page_id)
-            .expect("page obj")
-            .as_dict()
-            .unwrap();
+        let page = doc.get_object(*page_id).expect("page obj").as_dict()?;
         let xobj = page
             .get(b"Resources")
             .ok()
@@ -28,7 +24,7 @@ fn main() {
                 Object::Reference(id) => *id,
                 _ => continue,
             };
-            let obj = doc.get_object(id).expect("xobj obj");
+            let obj = doc.get_object(id)?;
             let s = match obj {
                 Object::Stream(s) => s,
                 _ => continue,
@@ -49,4 +45,5 @@ fn main() {
             );
         }
     }
+    Ok(())
 }

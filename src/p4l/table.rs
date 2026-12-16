@@ -550,7 +550,13 @@ impl Table {
                 !super::utils::is_ascii_white(&s.text) && s.flags & TEXT_FONT_SUPERSCRIPT == 0
             })
             .collect();
-        spans.sort_by(|a, b| b.bbox.3.partial_cmp(&a.bbox.3).unwrap());
+        // NaN es posible en coordenadas de PDF; `Equal` evita el pánico.
+        spans.sort_by(|a, b| {
+            b.bbox
+                .3
+                .partial_cmp(&a.bbox.3)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
 
         let (select, line_heights, line_bolds) = header_lines(&mut spans, y_tolerance);
         if select.is_empty() {
@@ -594,7 +600,7 @@ impl Table {
             .map(|w| (w.x0, w.top, w.x1, w.bottom))
             .collect();
         let mut word_tops: Vec<f64> = word_rects.iter().map(|r| r.1).collect();
-        word_tops.sort_by(|a, b| b.partial_cmp(a).unwrap());
+        word_tops.sort_by(|a, b| b.partial_cmp(a).unwrap_or(std::cmp::Ordering::Equal));
         word_tops.dedup();
 
         let mut select: Vec<f64> = Vec::new();
@@ -820,7 +826,8 @@ pub fn cells_to_tables(cells: &[Rect], chars: &[Char]) -> Vec<Vec<Rect>> {
             t.iter()
                 .map(|c| (c.1, c.0))
                 .min_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal))
-                .unwrap()
+                // La guarda de arriba exige dos celdas, así que el mínimo existe.
+                .unwrap_or_default()
         };
         key(a)
             .partial_cmp(&key(b))

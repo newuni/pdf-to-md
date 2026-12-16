@@ -6,27 +6,29 @@
 use regex::Regex;
 use unicode_normalization::UnicodeNormalization;
 
+/// Compila una regex cuyo patrón es un literal de código.
+///
+/// Un patrón literal que no compila es un error de programación, no del PDF, y
+/// sólo puede aparecer al editar este fichero: por eso es `expect` y no `?`.
+fn literal(pattern: &str) -> Regex {
+    Regex::new(pattern).expect("el patrón es un literal y siempre compila")
+}
+
 /// Regexes reused across calls; compiled once per process.
-static BR_RE: std::sync::LazyLock<Regex> =
-    std::sync::LazyLock::new(|| Regex::new(r"(?i)<br\s*/?>").unwrap());
-static HR_RE: std::sync::LazyLock<Regex> =
-    std::sync::LazyLock::new(|| Regex::new(r"(?i)<hr\s*/?>").unwrap());
+static BR_RE: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| literal(r"(?i)<br\s*/?>"));
+static HR_RE: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| literal(r"(?i)<hr\s*/?>"));
 static EMPTY_ANCHOR_RE: std::sync::LazyLock<Regex> =
-    std::sync::LazyLock::new(|| Regex::new(r"<a[^>]*></a>").unwrap());
+    std::sync::LazyLock::new(|| literal(r"<a[^>]*></a>"));
 static INLINE_TAG_RE: std::sync::LazyLock<Regex> =
-    std::sync::LazyLock::new(|| Regex::new(r"</?(?:b|i|strong|em|u|span|font|p)[^>]*>").unwrap());
-static ANY_TAG_RE: std::sync::LazyLock<Regex> =
-    std::sync::LazyLock::new(|| Regex::new(r"<[^>]+>").unwrap());
-static MULTI_SPACE_RE: std::sync::LazyLock<Regex> =
-    std::sync::LazyLock::new(|| Regex::new(r"\s{2,}").unwrap());
-static WHITESPACE_RE: std::sync::LazyLock<Regex> =
-    std::sync::LazyLock::new(|| Regex::new(r"\s+").unwrap());
+    std::sync::LazyLock::new(|| literal(r"</?(?:b|i|strong|em|u|span|font|p)[^>]*>"));
+static ANY_TAG_RE: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| literal(r"<[^>]+>"));
+static MULTI_SPACE_RE: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| literal(r"\s{2,}"));
+static WHITESPACE_RE: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| literal(r"\s+"));
 static ADVISORY_RE: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| {
-    Regex::new(concat!(
+    literal(concat!(
         r"\A\s*Consider using the pymupdf_layout package for a ",
         "greatly improved page layout analysis\\.\\s*\\n",
     ))
-    .unwrap()
 });
 
 /// Port of `_cleanup_poppler_html`: strip HTML tags from `pdftohtml -i`
