@@ -61,30 +61,33 @@ jobs:
         if: matrix.ext == 'tar.gz'
         working-directory: rust
         run: |
-          name=pdf-to-md-rust-${{ github.ref_name }}-${{ matrix.target }}
-          cp target/release/pdf-to-md "$name"
-          tar -czf "$name.tar.gz" "$name"
-          sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"
-          cat "$name.tar.gz.sha256"
+          version="${GITHUB_REF_NAME#rust-v}"
+          name="pdf-to-md-${version}-${{ matrix.target }}"
+          mkdir -p dist
+          cp target/release/pdf-to-md "dist/$name"
+          (cd dist && tar -czf "$name.tar.gz" "$name")
+          rm "dist/$name"
+          (cd dist && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")
+          cat "dist/$name.tar.gz.sha256"
 
       - name: Package (zip)
         if: matrix.ext == 'zip'
         working-directory: rust
         shell: pwsh
         run: |
-          $name = "pdf-to-md-rust-${{ github.ref_name }}-${{ matrix.target }}"
-          Copy-Item target/release/pdf-to-md.exe "$name.exe"
-          Compress-Archive -Path "$name.exe" -DestinationPath "$name.zip"
-          $hash = (Get-FileHash "$name.zip" -Algorithm SHA256).Hash.ToLower()
-          "$hash  $name.zip" | Out-File -Encoding ascii "$name.zip.sha256"
-          Get-Content "$name.zip.sha256"
+          $version = "${{ github.ref_name }}" -replace '^rust-v', ''
+          $name = "pdf-to-md-$version-${{ matrix.target }}"
+          New-Item -ItemType Directory -Path dist -Force | Out-Null
+          Copy-Item target/release/pdf-to-md.exe "dist/$name.exe"
+          Compress-Archive -Path "dist/$name.exe" -DestinationPath "dist/$name.zip"
+          $hash = (Get-FileHash "dist/$name.zip" -Algorithm SHA256).Hash.ToLower()
+          "$hash  $name.zip" | Out-File -Encoding ascii "dist/$name.zip.sha256"
+          Get-Content "dist/$name.zip.sha256"
 
       - name: Collect assets
         working-directory: rust
-        run: |
-          mkdir -p dist
-          cp pdf-to-md-rust-* dist/ || true
         shell: bash
+        run: ls -la dist/
 
       - name: Upload the workflow artifact
         if: github.event_name == 'workflow_dispatch'
