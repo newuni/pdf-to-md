@@ -29,6 +29,19 @@ texto OCR aquí
 - **REQ-MD-5**: una imagen sin OCR aplicable (fondo, duplicado, demasiado
   pequeña) genera solo la línea de la imagen, sin bloque OCR.
 
+### Serialización de imágenes
+
+- **REQ-MD-12**: quién serializa el raster lo decide un `ImageSerializer` en el
+  borde de la salida (`src/md.rs`), no `ir.rs`. El IR sigue siendo un contrato
+  puro de datos sin I/O ([REQ-IR-5](002-ir.md)).
+- **REQ-MD-13**: sin `--images-dir`, el destino del enlace es el ancla
+  `#img-{id+1}` y no se toca el disco. Es el camino por defecto, así que
+  `tools/harness.py` y los tests unitarios no dependen de ficheros externos.
+- **REQ-MD-14**: con `--images-dir`, cada `ir::Image` distinto se codifica a PNG
+  una sola vez y el enlace es la ruta relativa con `/` como separador, incluso
+  en Windows. Un raster que no cuadre con `width × height × canales` cae al
+  ancla en vez de fallar la conversión.
+
 ### Tablas
 
 - **REQ-MD-6**: las tablas se emiten en GFM con fila de cabecera.

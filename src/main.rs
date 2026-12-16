@@ -3,7 +3,7 @@
 
 mod cli;
 
-use pdf_to_md::{engine, md, util};
+use pdf_to_md::{engine, ir, md, util};
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
@@ -21,6 +21,9 @@ struct ConvertOptions {
     force: bool,
     image_ocr: bool,
     image_ocr_min_chars: usize,
+    /// `Some` activa el serializador a disco; `None` deja los rasters en el
+    /// ancla `#img-N` y no toca el disco.
+    images_dir: Option<PathBuf>,
 }
 
 impl ConvertOptions {
@@ -29,6 +32,7 @@ impl ConvertOptions {
             force: args.force,
             image_ocr: !args.no_image_ocr,
             image_ocr_min_chars: args.image_ocr_min_chars,
+            images_dir: args.images_dir.as_deref().map(PathBuf::from),
         }
     }
 }
@@ -126,9 +130,21 @@ fn convert_one(opts: &ConvertOptions, input_pdf: &Path, output_md: &Path) -> Res
             enable_ocr: opts.image_ocr,
         },
     )?;
-    let md = md::render(&ir);
+    let md = render_images(&ir, opts.images_dir.as_deref())?;
     util::atomic_write_text(output_md, &md).context("writing output")?;
     Ok(())
+}
+
+/// Renderiza el IR con el serializador que corresponda: a disco si se pidió un
+/// `--images-dir`, y con el ancla `#img-N` si no, para no dejar efectos
+/// secundarios en el directorio actual.
+fn render_images(ir: &ir::Document, images_dir: Option<&Path>) -> Result<String> {
+    match images_dir {
+        Some(dir) => md::render_with(ir, &mut md::DiskSerializer::new(dir))
+            .map_err(anyhow::Error::msg)
+            .context("serializando las imágenes"),
+        None => Ok(md::render(ir)),
+    }
 }
 
 /// Emite el IR de un PDF como JSON (subcomando `ir`).

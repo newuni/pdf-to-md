@@ -23,6 +23,16 @@ pub struct Args {
     )]
     pub image_ocr_min_chars: usize,
 
+    #[arg(
+        long,
+        global = true,
+        value_name = "DIR",
+        help = "Write each image as a PNG here and link it from the Markdown. \
+                Without it, images keep the `#img-N` anchor and nothing touches \
+                the disk."
+    )]
+    pub images_dir: Option<String>,
+
     #[command(subcommand)]
     pub command: Command,
 }
@@ -85,6 +95,7 @@ const OPTS_WITH_VALUE: &[&str] = &[
     "--text-threshold",
     "--image-ocr-lang",
     "--image-ocr-min-chars",
+    "--images-dir",
 ];
 
 /// Port of `_normalize_argv_for_subcommands`: insert `convert` when the

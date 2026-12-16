@@ -5,13 +5,165 @@
 //! página. Hoy vive junto a `p4l::rag` para poder medir la paridad entre
 //! ambos antes de cambiar el backend por defecto.
 
+use std::collections::HashMap;
+use std::path::PathBuf;
+
 use crate::ir::{self, BlockKind, Document};
 use crate::p4l::font::{
     TEXT_FONT_BOLD, TEXT_FONT_ITALIC, TEXT_FONT_MONOSPACED, TEXT_FONT_SUPERSCRIPT,
 };
 
-/// Renderiza el IR. El orden de los bloques es el del IR (REQ-MD-11).
+/// Convierte un [`ir::Image`] en el destino de un enlace Markdown.
+///
+/// Vive en el borde de la salida y no en `ir.rs`: el IR es un contrato puro de
+/// datos sin I/O ([REQ-IR-5](../../../wiki/specs/002-ir.md)), así que quién
+/// serializa los rasters y dónde los escribe es decisión del renderizador.
+///
+/// # Implementation
+///
+/// [`AnchorSerializer`] es la implementación sin I/O y la que usa `render`.
+/// `DiskSerializer` escribe un PNG por imagen y devuelve su ruta relativa.
+pub trait ImageSerializer {
+    /// Devuelve el destino del enlace para `img` en la página `page` (0-based).
+    ///
+    /// Una implementación que no sepa serializar el raster devuelve el ancla
+    /// `#img-{id+1}` en vez de fallar: un Markdown con un enlace muerto es
+    /// preferible a un PDF que no convierte.
+    fn serialize(&mut self, page: usize, img: &ir::Image) -> Result<String, String>;
+}
+
+/// Emite el ancla `#img-{id+1}` sin tocar el disco.
+///
+/// Es lo que `render` siempre hizo, así que los tests y los goldens de
+/// `tools/harness.py` no dependen de esta implementación.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct AnchorSerializer;
+
+impl ImageSerializer for AnchorSerializer {
+    fn serialize(&mut self, _page: usize, img: &ir::Image) -> Result<String, String> {
+        Ok(format!("#img-{}", img.id + 1))
+    }
+}
+
+/// Convierte un raster del IR a `DynamicImage`, o `None` si los datos no cuadran
+/// con `width × height × canales`.
+#[expect(
+    clippy::many_single_char_names,
+    reason = "`w`/`h` son ancho y alto, y `c`/`m`/`y`/`k` los canales CMYK"
+)]
+fn to_dynamic(raster: &ir::Raster) -> Option<image::DynamicImage> {
+    let (w, h) = (raster.width as usize, raster.height as usize);
+    let expect = match raster.channel {
+        ir::Channel::Gray => w * h,
+        ir::Channel::Rgb => w * h * 3,
+        ir::Channel::Cmyk => w * h * 4,
+    };
+    if raster.data.len() != expect {
+        return None;
+    }
+    let px = &raster.data[..expect];
+    match raster.channel {
+        ir::Channel::Gray => {
+            let buf = image::GrayImage::from_raw(raster.width, raster.height, px.to_vec())?;
+            Some(image::DynamicImage::ImageLuma8(buf))
+        }
+        ir::Channel::Rgb => {
+            let buf = image::RgbImage::from_raw(raster.width, raster.height, px.to_vec())?;
+            Some(image::DynamicImage::ImageRgb8(buf))
+        }
+        // `png` no admite CMYK, así que se pasa a RGB con la conversión directa.
+        ir::Channel::Cmyk => {
+            let mut rgb = Vec::with_capacity(w * h * 3);
+            for chunk in px.chunks(4) {
+                let (c, m, y, k) = (chunk[0], chunk[1], chunk[2], chunk[3]);
+                rgb.extend_from_slice(&[
+                    ((255 - k) as u16 * (255 - c) as u16 / 255) as u8,
+                    ((255 - k) as u16 * (255 - m) as u16 / 255) as u8,
+                    ((255 - k) as u16 * (255 - y) as u16 / 255) as u8,
+                ]);
+            }
+            let buf = image::RgbImage::from_raw(raster.width, raster.height, rgb)?;
+            Some(image::DynamicImage::ImageRgb8(buf))
+        }
+    }
+}
+
+impl ImageSerializer for DiskSerializer {
+    fn serialize(&mut self, page: usize, img: &ir::Image) -> Result<String, String> {
+        // Una imagen repetida ya tiene su PNG: se reutiliza la ruta.
+        if let Some(path) = self.seen.get(&img.id) {
+            return Ok(path.clone());
+        }
+        let Some(dynamic) = to_dynamic(&img.raster) else {
+            // Sin raster usable cae al ancla, que al menos conserva el bloque.
+            return Ok(format!("#img-{}", img.id + 1));
+        };
+
+        std::fs::create_dir_all(&self.dir)
+            .map_err(|e| format!("crear {}: {e}", self.dir.display()))?;
+        let name = format!("fig-p{}-{}.png", page + 1, img.id + 1);
+        let path = self.dir.join(&name);
+        dynamic
+            .write_to(
+                &mut std::io::BufWriter::new(
+                    std::fs::File::create(&path)
+                        .map_err(|e| format!("escribir {}: {e}", path.display()))?,
+                ),
+                image::ImageFormat::Png,
+            )
+            .map_err(|e| format!("codificar PNG de {name}: {e}"))?;
+
+        // El Markdown apunta con `/` aunque en Windows el fichero use `\`.
+        let link = format!("{}/{}", self.dir.display(), name);
+        self.seen.insert(img.id, link.clone());
+        self.encoded += 1;
+        Ok(link)
+    }
+}
+
+/// Escribe un PNG por imagen y devuelve su ruta relativa al Markdown.
+///
+/// Las imágenes marcadas como `duplicate` ([REQ-EXT-9](003-extraction.md)) no
+/// se escriben dos veces: reutilizan la ruta de la primera.
+#[derive(Debug)]
+pub struct DiskSerializer {
+    dir: PathBuf,
+    /// Imagen ya serializada, por `ir::Image::id`.
+    seen: HashMap<u32, String>,
+    /// PNG codificados de verdad. Sin deduplicación coincidiría con el número
+    /// de bloques, así que sirve para comprobar que la dedup funciona.
+    encoded: usize,
+}
+
+impl DiskSerializer {
+    /// Crea el serializador sobre `dir`, sin escribir nada aún.
+    pub fn new(dir: impl Into<PathBuf>) -> Self {
+        Self {
+            dir: dir.into(),
+            seen: HashMap::new(),
+            encoded: 0,
+        }
+    }
+
+    /// Cuántos PNG se han codificado. Coincide con el número de `ir::Image`
+    /// distintos vistos; un bloque repetido no cuenta.
+    pub fn encoded(&self) -> usize {
+        self.encoded
+    }
+}
+
+/// Renderiza el IR con el serializador sin I/O. El orden de los bloques es el
+/// del IR (REQ-MD-11).
 pub fn render(doc: &Document) -> String {
+    let mut ser = AnchorSerializer;
+    render_with(doc, &mut ser).unwrap_or_default()
+}
+
+/// Renderiza el IR delegando cada imagen en `serializer`.
+pub fn render_with<S: ImageSerializer>(
+    doc: &Document,
+    serializer: &mut S,
+) -> Result<String, String> {
     let mut out = String::new();
     for (i, page) in doc.pages.iter().enumerate() {
         for b in page.blocks.iter() {
@@ -31,7 +183,8 @@ pub fn render(doc: &Document) -> String {
                 }
                 BlockKind::Image => {
                     if let Some(img) = &b.image {
-                        out += &image_block(i, img);
+                        let target = serializer.serialize(i, img)?;
+                        out += &image_block(i, img, &target);
                     }
                 }
                 BlockKind::Drawing => {}
@@ -42,9 +195,10 @@ pub fn render(doc: &Document) -> String {
         out += &format!("<!-- page={} -->\n", i + 1);
     }
     // REQ-MD-10: colapsa los espacios múltiples y los saltos repetidos.
-    out.replace(" \n", "\n")
+    Ok(out
+        .replace(" \n", "\n")
         .replace("  ", " ")
-        .replace("\n\n\n", "\n\n")
+        .replace("\n\n\n", "\n\n"))
 }
 
 /// El texto de un bloque: una línea por salto blando (REQ-MD-8), con el
@@ -216,13 +370,8 @@ fn escape_uri(uri: &str) -> String {
 }
 
 /// El bloque de una imagen (REQ-MD-3 y REQ-MD-4).
-fn image_block(page: usize, img: &ir::Image) -> String {
-    let mut out = format!(
-        "![figura p{}-{}](#img-{})\n",
-        page + 1,
-        img.id + 1,
-        img.id + 1
-    );
+fn image_block(page: usize, img: &ir::Image, target: &str) -> String {
+    let mut out = format!("![figura p{}-{}]({})\n", page + 1, img.id + 1, target);
     if let Some(ocr) = &img.ocr {
         out += &format!("[OCR_IMAGE page={} index={}]\n", page + 1, img.id + 1);
         out += ocr.text.trim_end();
@@ -274,6 +423,83 @@ mod tests {
             meta: ir::Meta::default(),
         };
         render(&doc)
+    }
+
+    fn image_block_of(id: u32, ocr: Option<&str>) -> ir::Block {
+        ir::Block {
+            kind: ir::BlockKind::Image,
+            bbox: ir::Rect::default(),
+            text: None,
+            spans: vec![],
+            repeated: false,
+            image: Some(ir::Image {
+                id,
+                bbox: ir::Rect::default(),
+                raster: ir::Raster {
+                    width: 2,
+                    height: 2,
+                    channel: ir::Channel::Rgb,
+                    data: vec![0; 12],
+                },
+                ocr: ocr.map(|t| ir::OcrResult {
+                    text: t.to_string(),
+                    words: vec![],
+                    confidence: 0.5,
+                    engine: "ocrs".to_string(),
+                    model: "test".to_string(),
+                }),
+                duplicate: false,
+            }),
+            table: None,
+            z: 0,
+        }
+    }
+
+    /// Un serializador que apunta cada imagen a un destino numerado y registra
+    /// el orden de las llamadas.
+    struct MockSerializer {
+        calls: Vec<(usize, u32)>,
+    }
+
+    impl ImageSerializer for MockSerializer {
+        fn serialize(&mut self, page: usize, img: &ir::Image) -> Result<String, String> {
+            self.calls.push((page, img.id));
+            Ok(format!("dest-{}", img.id))
+        }
+    }
+
+    /// El serializador recibe página e id, y su destino llega al Markdown.
+    #[test]
+    fn the_serializer_receives_the_page_and_the_image_id() {
+        let doc = ir::Document {
+            pages: vec![ir::Page {
+                index: 0,
+                size: ir::Rect::default(),
+                rotation: ir::Rotation::Degrees0,
+                blocks: vec![image_block_of(3, Some("hola"))],
+            }],
+            meta: ir::Meta::default(),
+        };
+        let mut ser = MockSerializer { calls: vec![] };
+        let md = render_with(&doc, &mut ser).expect("render");
+        assert_eq!(ser.calls, vec![(0, 3)], "una llamada por imagen");
+        assert!(md.contains("![figura p1-4](dest-3)"), "{md}");
+        assert!(md.contains("[OCR_IMAGE page=1 index=4]"), "{md}");
+    }
+
+    /// Sin serializador a disco, `render` deja el ancla y no toca el disco.
+    #[test]
+    fn render_keeps_the_anchor_without_touching_the_disk() {
+        let doc = ir::Document {
+            pages: vec![ir::Page {
+                index: 0,
+                size: ir::Rect::default(),
+                rotation: ir::Rotation::Degrees0,
+                blocks: vec![image_block_of(0, None)],
+            }],
+            meta: ir::Meta::default(),
+        };
+        assert!(render(&doc).contains("](#img-1)"), "ancla por defecto");
     }
 
     /// Un título mezclado emite un único `#` al inicio de la línea.
