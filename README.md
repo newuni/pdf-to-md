@@ -1,6 +1,44 @@
 # pdf-to-md
 
-Convert PDFs to Markdown with multiple backends.
+Convert PDFs to Markdown. Two implementations live in this repository:
+
+- **`rust/`** — the v2 direction: a single self-contained binary, no external
+  binaries and no Python at runtime.
+- **`pdf_to_md/`** — the original Python package, kept working while the Rust
+  port converges.
+
+## Rust binary (v2 direction)
+
+Pure Rust: `lopdf` for the PDF objects, an own content-stream interpreter,
+`ocrs` for OCR with the models embedded in the binary. No `poppler`, no
+`pdftotext`, no `tesseract`, no network.
+
+Build and run:
+
+```bash
+cd rust
+cargo build --release
+./target/release/pdf-to-md convert input/Doc.pdf output/Doc.md
+```
+
+Subcommands:
+
+```bash
+pdf-to-md convert <in.pdf> [out.md]   # Markdown (default command)
+pdf-to-md batch <dir>... --recursive  # every PDF under one or more directories
+pdf-to-md ir <in.pdf>                 # the document IR as JSON (debugging)
+```
+
+The IR is the contract between extraction and rendering: `engine::extract`
+turns a PDF into an `ir::Document` (blocks, tables, images with OCR) and
+`md::render` turns that document into Markdown.
+
+Constraints this binary keeps:
+
+- **≤ 25 MB** for the release binary (`REQ-PERF-1`); currently ~23.6 MB.
+- No external binaries at runtime; the OCR models ship inside it.
+- Specs under `wiki/specs/` are normative; `wiki/status.md` records what was
+  done and with which evidence.
 
 ## Features
 
@@ -88,10 +126,39 @@ docker build -t pdf-to-md .
 
 ## Repository Layout
 
+- `rust/`: the Rust binary (`rust/src/` for the library, `rust/tests/` for the
+  integration tests, `rust/models/` for the embedded OCR weights).
+- `pdf_to_md/`: the Python package.
 - `input/`: input PDFs (typically internal, do not commit large files).
 - `output/`: generated Markdown artifacts.
 - `reference/`: curated Markdown (golden expected outputs).
 - `samples/`: small PDFs for regression checks.
+- `tools/`: validation harness (`harness.py`) and fixture generators.
+- `wiki/specs/`: specification-driven development specs (v2 direction).
+- `wiki/status.md`: task-by-task state with evidence (local, not versioned).
+
+## Development
+
+The v2 direction is specified under `wiki/specs/` (vision, architecture,
+intermediate representation, extraction, OCR, Markdown output, CLI,
+validation, performance). Specs are normative: code and spec must agree, and
+`wiki/status.md` records what was done and with which evidence.
+
+Rust:
+
+```bash
+cd rust
+cargo test          # unit and integration tests
+cargo build --release
+```
+
+`tools/harness.py` compares the binary against the `pymupdf4llm` oracle over
+`samples/` and reports a text-completeness ratio per PDF:
+
+```bash
+python3 tools/harness.py            # pass/fail per PDF
+python3 tools/parity4a.py           # IR route vs the legacy route
+```
 
 ## Usage
 
