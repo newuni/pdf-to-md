@@ -1,6 +1,24 @@
 # Changelog
 
-## 1.3.0
+The Rust binary takes its own version series (`rust-v*` tags). The Python
+package below is retired: `pdf_to_md/`, `scripts/`, `Dockerfile` and
+`pyproject.toml` are gone, and the Rust pipeline needs no external binary.
+
+## Rust 0.1.0
+
+- Single self-contained binary: `lopdf`, an own content-stream interpreter and
+  `ocrs` with the models embedded (21.5 MB, ceiling 25 MB).
+- `convert` and `batch` render from the IR: `engine::extract` produces an
+  `ir::Document` and `md::render` consumes it.
+- Lazy OCR: a text-only PDF never loads the models; `--no-image-ocr`
+  short-circuits before instantiating the engine.
+- `CCITTFaxDecode` (Group 3/4) and 1-bit images in `raw_image`.
+- Tables, spans and links in the IR; one `#` per line with the most prominent
+  level.
+- Page anchors `<!-- page=N -->` from 1.
+- Python backends (`poppler`, `docling`) and the `tesseract` runner removed.
+
+## Python 1.3.0 (retired)
 
 - Bumped `docling` to >=2.158.0 and `pymupdf4llm` to >=2.2 in the `full`,
   `docling` and `pymupdf4llm` extras.

@@ -11,7 +11,9 @@ use pdf_to_md::engine;
 use pdf_to_md::ir::{BlockKind, Document as Ir};
 
 /// Un pliego con tablas dibujadas: `pymupdf` detecta 11 y el IR también.
-const TABLES_PDF: &str = "input/mb-Análisis base de datos (completo).pdf";
+/// Un PDF versionado en `samples/`: `input/` está en `.gitignore`, así que un
+/// test que lea de ahí sólo funciona en el directorio de trabajo y falla en CI.
+const TABLES_PDF: &str = "samples/tables-bbdd.pdf";
 
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..")

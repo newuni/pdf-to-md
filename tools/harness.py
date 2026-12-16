@@ -3,14 +3,18 @@
 
 Para cada PDF de `samples/`:
   1. ejecuta el binario Rust (`pdf-to-md convert`) y recoge su Markdown;
-  2. ejecuta el oráculo `pymupdf4llm` y recoge su Markdown;
+  2. recoge la base de comparación: el golden versionado en
+     `reference/<stem>.md` por defecto, o el oráculo `pymupdf4llm` con
+     `--oracle`;
   3. normaliza ambos (NFKC, colapsa espacios) y mide la completitud de texto:
-     caracteres del Rust / caracteres del oráculo.
+     caracteres del Rust / caracteres de la base.
+
+Sin `--oracle` ni `--update` el harness **no necesita `pymupdf4llm`**: sólo
+el binario y los goldens. Así puede correr en CI tras el corte de Python.
 
 Uso:
   python3 tools/harness.py [--bin RUTA] [--threshold 0.99] [--pdf PDF]
-
-El binario Rust se busca en `rust/target/release/pdf-to-md` por defecto.
+  python3 tools/harness.py --oracle --update   # regenera los goldens
 """
 
 from __future__ import annotations
@@ -63,11 +67,31 @@ def run_oracle(pdf: Path) -> str:
     return pymupdf4llm.to_markdown(str(pdf))
 
 
+def read_golden(pdf: Path) -> str | None:
+    """El golden versionado de un PDF, o `None` si aún no existe."""
+    path = ROOT / "reference" / f"{pdf.stem}.md"
+    return path.read_text() if path.exists() else None
+
+
+def write_golden(pdf: Path, text: str) -> None:
+    (ROOT / "reference" / f"{pdf.stem}.md").write_text(text)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--bin", default=str(DEFAULT_BIN))
     ap.add_argument("--threshold", type=float, default=0.99)
     ap.add_argument("--pdf", action="append", help="PDFs concretos (repetible)")
+    ap.add_argument(
+        "--oracle",
+        action="store_true",
+        help="compara contra pymupdf4llm en vez de contra reference/*.md",
+    )
+    ap.add_argument(
+        "--update",
+        action="store_true",
+        help="regenera reference/*.md desde el oráculo (requiere pymupdf4llm)",
+    )
     args = ap.parse_args()
 
     binary = Path(args.bin)
@@ -86,21 +110,38 @@ def main() -> int:
     for pdf in pdfs:
         try:
             rust_md = run_rust(binary, pdf)
-            oracle_md = run_oracle(pdf)
+            if args.update:
+                write_golden(pdf, run_oracle(pdf))
+                print(f"GOLDEN {pdf.name}")
+                npass += 1
+                continue
+            base_md = (
+                run_oracle(pdf)
+                if args.oracle
+                else read_golden(pdf)
+            )
+            if base_md is None:
+                print(
+                    f"FALLO {pdf.name}: sin golden en "
+                    f"reference/{pdf.stem}.md",
+                    file=sys.stderr,
+                )
+                nfail += 1
+                continue
         except Exception as exc:  # noqa: BLE001
             print(f"FALLO {pdf.name}: {exc}", file=sys.stderr)
             nfail += 1
             continue
 
         rust_chars = alnum_count(normalize(rust_md))
-        oracle_chars = alnum_count(normalize(oracle_md))
-        if oracle_chars == 0:
-            # Escaneo puro: el oráculo no saca texto; la completitud es
-            # trivial y lo que importa es el OCR (REQ-VAL-5), pendiente.
+        base_chars = alnum_count(normalize(base_md))
+        if base_chars == 0:
+            # Escaneo puro: la base no saca texto; la completitud es trivial y
+            # lo que importa es el OCR (REQ-VAL-5).
             ratio = 1.0
-            note = f"OCR={rust_chars} (oráculo 0, REQ-VAL-5 pendiente)"
+            note = f"OCR={rust_chars} (base 0, REQ-VAL-5 pendiente)"
         else:
-            ratio = rust_chars / oracle_chars
+            ratio = rust_chars / base_chars
             note = f"{ratio:.3f}"
         ok = ratio >= args.threshold
         npass += ok

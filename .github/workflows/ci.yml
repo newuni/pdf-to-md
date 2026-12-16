@@ -6,11 +6,35 @@ on:
   pull_request:
 
 jobs:
-  python-checks:
+  rust:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust -> target
+
+      - name: Test
+        working-directory: rust
+        run: cargo test
+
+      - name: Build
+        working-directory: rust
+        run: cargo build --release
+
+      - name: Enforce the 25 MB ceiling (REQ-PERF-1)
+        working-directory: rust
+        run: |
+          size=$(stat -c%s target/release/pdf-to-md)
+          echo "binario: $size bytes"
+          [ "$size" -le 26214400 ]
+
       - uses: actions/setup-python@v6
         with:
           python-version: '3.11'
-      - run: python -m py_compile $(git ls-files '*.py')
+
+      - name: Harness against the goldens
+        run: python3 tools/harness.py

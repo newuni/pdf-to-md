@@ -42,9 +42,9 @@ consumo por un LLM, con estas propiedades:
 
 ## Estado actual (contrastado, no deducido)
 
-- Crate `rust/`: 184 tests en verde, binario de 4,2 MB, sin Python en
-  tiempo de ejecución.
-- La ruta Python (`pdf_to_md/`, Docker) sigue existiendo y se usa solo como
-  oráculo histórico.
-- Pendiente de especificar y construir: el motor OCR empaquetado y la salida
-  Markdown orientada a LLM.
+- Crate `rust/`: tests en verde, binario de 21,5 MB, sin Python en tiempo de
+  ejecución.
+- La ruta Python (`pdf_to_md/`, Docker) se ha retirado: el binario Rust es el
+  producto y `tools/harness.py` conserva los goldens como oráculo histórico.
+- El motor OCR empaquetado (`ocrs`) y la salida Markdown orientada a LLM están
+  construidos.
