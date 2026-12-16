@@ -4,15 +4,11 @@
 //! responsibility, so each piece stays unit-testable in isolation.
 
 pub mod cleanup;
-pub mod docling;
 pub mod engine;
 pub mod extract;
-pub mod inject;
 pub mod ir;
 pub mod md;
-pub mod ocr;
 pub mod ocrs;
 pub mod p4l;
-pub mod poppler;
 pub mod scanned;
 pub mod util;

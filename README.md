@@ -35,12 +35,23 @@ turns a PDF into an `ir::Document` (blocks, tables, images with OCR) and
 
 Constraints this binary keeps:
 
-- **≤ 25 MB** for the release binary (`REQ-PERF-1`); currently ~23.6 MB.
+- **≤ 25 MB** for the release binary (`REQ-PERF-1`); currently ~21.5 MB.
 - No external binaries at runtime; the OCR models ship inside it.
 - Specs under `wiki/specs/` are normative; `wiki/status.md` records what was
   done and with which evidence.
 
-## Features
+Measured on Apple Silicon, `--release` (`008-performance`):
+
+| | |
+| --- | --- |
+| PDF de texto | 9 páginas/s |
+| PDF escaneado con OCR | 3 páginas/s |
+| Arranque del binario | ~10 ms |
+
+The Python backends (`poppler`, `docling`) and the `tesseract` runner are gone:
+the Rust pipeline needs no external binary.
+
+## Features (Python package)
 
 - Multiple backends: `poppler`, `pymupdf4llm`, `docling`, `auto`
 - Image OCR enabled by default (local `tesseract`, when available)

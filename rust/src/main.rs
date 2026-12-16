@@ -3,13 +3,12 @@
 
 mod cli;
 
-use pdf_to_md::{docling, engine, extract, inject, md, poppler, util};
+use pdf_to_md::{engine, md, util};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use clap::Parser;
-use cli::{Args, Backend, Command, normalize_argv_for_subcommands};
-use inject::ImageOcrBlock;
+use cli::{Args, Command, normalize_argv_for_subcommands};
 
 fn main() {
     std::process::exit(run());
@@ -19,26 +18,16 @@ fn main() {
 /// parameter list).
 #[derive(Clone)]
 struct ConvertOptions {
-    backend: Backend,
     force: bool,
-    ocr: Option<bool>,
-    text_sample_pages: i64,
-    text_threshold: i64,
     image_ocr: bool,
-    image_ocr_lang: String,
     image_ocr_min_chars: usize,
 }
 
 impl ConvertOptions {
-    fn from_args(args: &Args, backend: Backend, ocr: Option<bool>) -> Self {
+    fn from_args(args: &Args) -> Self {
         Self {
-            backend,
             force: args.force,
-            ocr,
-            text_sample_pages: args.text_sample_pages,
-            text_threshold: args.text_threshold,
             image_ocr: !args.no_image_ocr,
-            image_ocr_lang: args.image_ocr_lang.clone(),
             image_ocr_min_chars: args.image_ocr_min_chars,
         }
     }
@@ -54,7 +43,6 @@ struct BatchOptions {
     workers: i64,
     skip_existing: bool,
     skip_up_to_date: bool,
-    suffix_backend: bool,
     dry_run: bool,
     verbose: bool,
 }
@@ -65,21 +53,7 @@ fn run() -> i32 {
     let argv = normalize_argv_for_subcommands(raw);
     let args = Args::parse_from(std::iter::once(bin).chain(argv));
 
-    let backend = if args.backend == Backend::Auto {
-        let chosen = choose_backend_auto();
-        util::warn(&format!("auto selected backend '{}'", chosen.as_str()));
-        chosen
-    } else {
-        args.backend
-    };
-
-    let ocr = match (args.docling_ocr, args.docling_no_ocr) {
-        (true, _) => Some(true),
-        (_, true) => Some(false),
-        _ => None,
-    };
-
-    let opts = ConvertOptions::from_args(&args, backend, ocr);
+    let opts = ConvertOptions::from_args(&args);
 
     match args.command {
         Command::Convert {
@@ -99,7 +73,6 @@ fn run() -> i32 {
             workers,
             skip_existing,
             skip_up_to_date,
-            suffix_backend,
             dry_run,
             verbose,
         } => {
@@ -112,21 +85,12 @@ fn run() -> i32 {
                 workers,
                 skip_existing,
                 skip_up_to_date,
-                suffix_backend,
                 dry_run,
                 verbose,
             };
             run_batch(&opts, &batch)
         }
     }
-}
-
-fn choose_backend_auto() -> Backend {
-    if util::which("docling").is_some() {
-        return Backend::Docling;
-    }
-    // pymupdf4llm availability check (python import) pending the Rust port.
-    Backend::Poppler
 }
 
 fn resolve_input_path(path_str: &str) -> Result<PathBuf> {
@@ -156,77 +120,19 @@ fn convert_one(
         bail!("output exists: {}", output_md.display());
     }
 
-    let input_str = input_pdf.to_string_lossy().to_string();
-    let md = match opts.backend {
-        Backend::Poppler => poppler::convert_with_poppler(&input_str)?,
-        Backend::Docling => docling::convert_with_docling(
-            &input_str,
-            opts.ocr,
-            opts.text_sample_pages,
-            opts.text_threshold,
-        )?,
-        Backend::Pymupdf4llm | Backend::Auto => {
-            // La ruta por defecto: el PDF entra en el IR y el IR sale a
-            // Markdown. La OCR de imágenes viaja dentro del propio IR.
-            let doc = engine::bind(input_pdf)?;
-            let ir = engine::extract_with_options(
-                &doc,
-                &engine::ExtractOptions {
-                    ocr_min_chars: if opts.image_ocr {
-                        opts.image_ocr_min_chars
-                    } else {
-                        usize::MAX
-                    },
-                },
-            )?;
-            md::render(&ir)
-        }
-    };
-
-    let md = match opts.backend {
-        Backend::Poppler | Backend::Docling => {
-            apply_image_ocr_if_enabled(&input_str, &md, opts)?
-        }
-        Backend::Pymupdf4llm | Backend::Auto => md,
-    };
+    // El PDF entra en el IR y el IR sale a Markdown. La OCR de imágenes viaja
+    // dentro del propio IR.
+    let doc = engine::bind(input_pdf)?;
+    let ir = engine::extract_with_options(
+        &doc,
+        &engine::ExtractOptions {
+            ocr_min_chars: opts.image_ocr_min_chars,
+            enable_ocr: opts.image_ocr,
+        },
+    )?;
+    let md = md::render(&ir);
     util::atomic_write_text(output_md, &md).context("writing output")?;
     Ok(())
-}
-
-/// Port of `_apply_image_ocr_if_enabled`.
-fn apply_image_ocr_if_enabled(
-    input_pdf: &str,
-    md: &str,
-    opts: &ConvertOptions,
-) -> Result<String> {
-    if !opts.image_ocr {
-        return Ok(md.to_string());
-    }
-    let blocks = extract_image_ocr_blocks(
-        input_pdf,
-        &opts.image_ocr_lang,
-        opts.image_ocr_min_chars,
-    )?;
-    if blocks.is_empty() {
-        return Ok(md.to_string());
-    }
-    let (merged, inserted) = inject::inject_image_ocr_into_markdown(
-        md,
-        &blocks,
-        opts.backend.as_str(),
-    );
-    if inserted > 0 {
-        util::warn(&format!("image OCR inserted {inserted} block(s)"));
-    }
-    Ok(merged)
-}
-
-fn extract_image_ocr_blocks(
-    input_pdf: &str,
-    lang: &str,
-    min_chars: usize,
-) -> Result<Vec<ImageOcrBlock>> {
-    extract::extract_image_ocr_blocks(input_pdf, lang, min_chars)
 }
 
 /// Emite el IR de un PDF como JSON (subcomando `ir`).
@@ -312,11 +218,7 @@ fn run_batch(opts: &ConvertOptions, batch: &BatchOptions) -> i32 {
         };
         if inp.is_file() {
             if inp.extension().is_some_and(|x| x.eq_ignore_ascii_case("pdf")) {
-                let out_name = if batch.suffix_backend {
-                    format!("{}.{}.md", stem_of(&inp), opts.backend.as_str())
-                } else {
-                    format!("{}.md", stem_of(&inp))
-                };
+                let out_name = format!("{}.md", stem_of(&inp));
                 work_items.push((inp, output_dir.join(out_name)));
             } else {
                 util::warn(&format!("skipping non-PDF file: {}", inp.display()));
@@ -336,17 +238,8 @@ fn run_batch(opts: &ConvertOptions, batch: &BatchOptions) -> i32 {
             output_dir,
         ) {
             let rel = pdf.strip_prefix(&base).unwrap_or(&pdf);
-            let out_rel = if batch.suffix_backend {
-                Path::new(&format!(
-                    "{}.{}.md",
-                    stem_of(rel),
-                    opts.backend.as_str()
-                ))
-                .to_path_buf()
-            } else {
-                rel.with_extension("md")
-            };
-            work_items.push((pdf, output_dir.join(out_rel)));
+            let out = output_dir.join(rel.with_extension("md"));
+            work_items.push((pdf, out));
         }
     }
 

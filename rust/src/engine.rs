@@ -146,15 +146,18 @@ fn ir_table(
 #[derive(Clone)]
 pub struct ExtractOptions {
     /// Mínimo de caracteres alfanuméricos para adjuntar un bloque OCR a una
-    /// imagen. Por encima de cualquier texto posible (`usize::MAX`) la OCR
-    /// se desactiva por completo.
+    /// imagen.
     pub ocr_min_chars: usize,
+    /// Si la OCR de imágenes se ejecuta. Desactivarla debe cortocircuitar
+    /// antes de instanciar el motor, no descartar el resultado después.
+    pub enable_ocr: bool,
 }
 
 impl Default for ExtractOptions {
     fn default() -> Self {
         Self {
             ocr_min_chars: 80,
+            enable_ocr: true,
         }
     }
 }
@@ -358,7 +361,7 @@ pub fn extract_with_options(
             // La ruta `rag` sólo OCRiza las imágenes que ocupan un área
             // mínima de la página; el IR emite el bloque igual y deja `ocr`
             // vacío (REQ-MD-5).
-            let ocr = if crate::extract::keep_placement(p, area) {
+            let ocr = if opts.enable_ocr && crate::extract::keep_placement(p, area) {
                 if !ocr_loaded {
                     ocr_engine = Some(crate::ocrs::engine().context("motor OCR")?);
                     ocr_loaded = true;

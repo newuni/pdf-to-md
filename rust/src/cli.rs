@@ -1,81 +1,22 @@
 //! CLI surface ported from `build_parser` / `_normalize_argv_for_subcommands`.
 
-use clap::{Parser, Subcommand, ValueEnum};
-
-/// Backend choices, mirroring the Python `--backend` options.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
-pub enum Backend {
-    Auto,
-    Poppler,
-    Pymupdf4llm,
-    Docling,
-}
-
-impl Backend {
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            Backend::Auto => "auto",
-            Backend::Poppler => "poppler",
-            Backend::Pymupdf4llm => "pymupdf4llm",
-            Backend::Docling => "docling",
-        }
-    }
-}
+use clap::{Parser, Subcommand};
 
 #[derive(Parser)]
 #[command(
     name = "pdf-to-md",
     version,
-    about = "Convert PDF to Markdown using poppler / pymupdf4llm / docling (Rust port)"
+    about = "Convert PDF to Markdown (pure Rust, no external binaries)"
 )]
 pub struct Args {
-    #[arg(
-        long,
-        value_enum,
-        env = "PDF_TO_MD_BACKEND",
-        default_value = "pymupdf4llm",
-        help = "Backend to use. auto: docling > pymupdf4llm > poppler."
-    )]
-    pub backend: Backend,
-
     #[arg(long, help = "Overwrite output if it already exists.")]
     pub force: bool,
-
-    #[arg(long, help = "Force OCR on for docling.")]
-    pub docling_ocr: bool,
-
-    #[arg(long, help = "Force OCR off for docling.")]
-    pub docling_no_ocr: bool,
-
-    #[arg(
-        long,
-        env = "PDF_TO_MD_TEXT_SAMPLE_PAGES",
-        default_value_t = 2,
-        help = "Pages sampled when detecting scanned PDFs."
-    )]
-    pub text_sample_pages: i64,
-
-    #[arg(
-        long,
-        env = "PDF_TO_MD_TEXT_THRESHOLD",
-        default_value_t = 30,
-        help = "Non-whitespace char threshold below which a PDF is scanned."
-    )]
-    pub text_threshold: i64,
 
     #[arg(
         long,
         help = "Disable image OCR enrichment (ON by default)."
     )]
     pub no_image_ocr: bool,
-
-    #[arg(
-        long,
-        env = "PDF_TO_MD_IMAGE_OCR_LANG",
-        default_value = "spa+eng",
-        help = "Language passed to tesseract for image OCR."
-    )]
-    pub image_ocr_lang: String,
 
     #[arg(
         long,
@@ -131,9 +72,6 @@ pub enum Command {
         /// Skip when output exists and is newer than the input PDF.
         #[arg(long)]
         skip_up_to_date: bool,
-        /// Write outputs as <name>.<backend>.md.
-        #[arg(long)]
-        suffix_backend: bool,
         /// Print the conversion plan without writing outputs.
         #[arg(long)]
         dry_run: bool,

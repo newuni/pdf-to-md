@@ -17,7 +17,6 @@ use lopdf::content::Operation;
 use lopdf::{Dictionary, Document, Object, ObjectId};
 
 use crate::cleanup;
-use crate::inject::ImageOcrBlock;
 
 use crate::util;
 
@@ -960,62 +959,6 @@ pub fn save_png(path: &Path, rgb: &[u8], width: usize, height: usize) -> Result<
     Ok(())
 }
 
-/// Port of `_extract_image_ocr_blocks`.
-pub fn extract_image_ocr_blocks(
-    input_pdf: &str,
-    _lang: &str,
-    min_chars: usize,
-) -> Result<Vec<ImageOcrBlock>> {
-    let doc = Document::load(input_pdf).context("loading PDF for image OCR")?;
-    let mut engine = crate::ocrs::engine().context("motor OCR (ocrs)")?;
-    let pages = doc.get_pages();
-    let mut blocks: Vec<ImageOcrBlock> = Vec::new();
-    let mut seen_global: HashSet<String> = HashSet::new();
-
-    for (page_idx, (_, page_id)) in pages.iter().enumerate() {
-        let page = doc
-            .get_object(*page_id)
-            .context("page object")?
-            .as_dict()
-            .context("page dictionary")?;
-        let area = page_area(page);
-        let height = page_height(page);
-        let placements = image_placements(&doc, page, height)?;
-        let candidates: Vec<Placement> = placements
-            .iter()
-            .filter(|p| keep_placement(p, area))
-            .cloned()
-            .collect();
-
-        for (order, cand) in candidates.iter().enumerate() {
-            let img = match raw_image(&doc, cand.xref) {
-                Ok(img) => img,
-                Err(e) => {
-                    util::warn(&format!("image OCR: skipping xobject: {e}"));
-                    continue;
-                }
-            };
-            let Some(ocr) = recognize_image(
-                &mut engine,
-                &img,
-                min_chars,
-                &mut seen_global,
-            )? else {
-                continue;
-            };
-            if ocr.duplicate {
-                continue;
-            }
-            blocks.push(ImageOcrBlock {
-                page: page_idx,
-                order: order + 1,
-                text: ocr.text,
-            });
-        }
-    }
-
-    Ok(blocks)
-}
 
 /// El OCR de una imagen, con la marca de duplicado (REQ-EXT-9).
 pub struct ImageOcr {
