@@ -17,9 +17,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest
-            target: aarch64-apple-darwin
-            ext: tar.gz
           - os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
             ext: tar.gz
@@ -88,6 +85,77 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: rust-${{ matrix.target }}
+          path: dist/*
+
+      - name: Attach to the draft release
+        if: github.event_name == 'push'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          draft: true
+          files: dist/*
+
+  # The arm64 macOS runner has twice failed to be acquired ("The job was not
+  # acquired by Runner of type hosted" after 15m). A green run must not depend
+  # on it: when it fails, the binary is built locally on the tagged commit and
+  # uploaded with `gh release upload`. `macos-15` is pinned because it is the
+  # arm64 image and its queue behaves differently from `macos-latest`.
+  macos:
+    name: build (aarch64-apple-darwin)
+    runs-on: macos-15
+    continue-on-error: true
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Test
+        run: cargo test --release
+
+      - name: Build
+        run: cargo build --release
+
+      - name: Enforce the 25 MB ceiling (REQ-PERF-1)
+        shell: bash
+        run: |
+          bin=target/release/pdf-to-md
+          [ -f "$bin" ] || bin=target/release/pdf-to-md.exe
+          size=$(stat -c%s "$bin" 2>/dev/null || stat -f%z "$bin")
+          echo "binario: $size bytes"
+          if [ "$size" -gt 26214400 ]; then
+            echo "::error::el binario supera los 25 MB ($size bytes)"
+            exit 1
+          fi
+
+      - name: Package (tar.gz)
+        shell: bash
+        run: |
+          version="${GITHUB_REF_NAME#rust-v}"
+          name="pdf-to-md-${version}-aarch64-apple-darwin"
+          mkdir -p dist
+          cp target/release/pdf-to-md "dist/$name"
+          (cd dist && tar -czf "$name.tar.gz" "$name")
+          rm "dist/$name"
+          if command -v sha256sum >/dev/null 2>&1; then
+            (cd dist && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")
+          else
+            (cd dist && shasum -a 256 "$name.tar.gz" > "$name.tar.gz.sha256")
+          fi
+          cat "dist/$name.tar.gz.sha256"
+
+      - name: Collect assets
+        shell: bash
+        run: ls -la dist/
+
+      - name: Upload the workflow artifact
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: rust-aarch64-apple-darwin
           path: dist/*
 
       - name: Attach to the draft release
