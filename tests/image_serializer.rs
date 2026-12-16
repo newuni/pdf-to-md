@@ -12,8 +12,11 @@ fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
 
+/// Cargo fija esta variable para los tests de integración, así que el test no
+/// depende de que `cargo build --release` haya corrido antes: en CI el paso
+/// `Build` va después del `Test`.
 fn bin() -> PathBuf {
-    root().join("target").join("release").join("pdf-to-md")
+    PathBuf::from(env!("CARGO_BIN_EXE_pdf-to-md"))
 }
 
 fn convert(pdf: &str, out: &Path) -> String {
