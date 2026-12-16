@@ -8,7 +8,7 @@ que después decodifica) y se saca la tira cruda, que es exactamente lo que
 espera un `/Filter [/CCITTFaxDecode]`.
 
 Uso:
-    tools/make_ccitt_fixture.py > rust/tests/golden/ccitt.g4
+    tools/make_ccitt_fixture.py > tests/golden/ccitt.g4
 """
 
 import io

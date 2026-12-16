@@ -14,19 +14,14 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
 
       - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: rust -> target
 
       - name: Test
-        working-directory: rust
         run: cargo test
 
       - name: Build
-        working-directory: rust
         run: cargo build --release
 
       - name: Enforce the 25 MB ceiling (REQ-PERF-1)
-        working-directory: rust
         run: |
           size=$(stat -c%s target/release/pdf-to-md)
           echo "binario: $size bytes"

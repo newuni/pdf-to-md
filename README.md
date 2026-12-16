@@ -9,7 +9,7 @@ Pure Rust: `lopdf` for the PDF objects, an own content-stream interpreter, and
 ## Quick Start
 
 ```bash
-cargo build --release          # inside rust/
+cargo build --release
 ./target/release/pdf-to-md convert input/Doc.pdf output/Doc.md
 ```
 
@@ -49,8 +49,8 @@ Measured on Apple Silicon, `--release` (`008-performance`):
 
 ## Repository Layout
 
-- `rust/`: the binary (`rust/src/` for the library, `rust/tests/` for the
-  integration tests, `rust/models/` for the embedded OCR weights).
+- `src/`: the library. `tests/`: the integration tests. `models/`: the
+  embedded OCR weights. `examples/`: debugging binaries.
 - `input/`: input PDFs (typically internal, do not commit large files).
 - `output/`: generated Markdown artifacts.
 - `reference/`: goldens (`<stem>.md` per sample, plus the reference PNGs).

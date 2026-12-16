@@ -33,20 +33,15 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
 
       - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: rust -> target
 
       - name: Test
-        working-directory: rust
         run: cargo test --release
 
       - name: Build
-        working-directory: rust
         run: cargo build --release
 
       - name: Enforce the 25 MB ceiling (REQ-PERF-1)
         shell: bash
-        working-directory: rust
         run: |
           bin=target/release/pdf-to-md
           [ -f "$bin" ] || bin=target/release/pdf-to-md.exe
@@ -59,7 +54,7 @@ jobs:
 
       - name: Package (tar.gz)
         if: matrix.ext == 'tar.gz'
-        working-directory: rust
+        shell: bash
         run: |
           version="${GITHUB_REF_NAME#rust-v}"
           name="pdf-to-md-${version}-${{ matrix.target }}"
@@ -72,7 +67,6 @@ jobs:
 
       - name: Package (zip)
         if: matrix.ext == 'zip'
-        working-directory: rust
         shell: pwsh
         run: |
           $version = "${{ github.ref_name }}" -replace '^rust-v', ''
@@ -86,7 +80,6 @@ jobs:
           Get-Content "dist/$name.zip.sha256"
 
       - name: Collect assets
-        working-directory: rust
         shell: bash
         run: ls -la dist/
 
@@ -95,7 +88,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: rust-${{ matrix.target }}
-          path: rust/dist/*
+          path: dist/*
 
       - name: Attach to the draft release
         if: github.event_name == 'push'
@@ -103,4 +96,4 @@ jobs:
         with:
           tag_name: ${{ github.ref_name }}
           draft: true
-          files: rust/dist/*
+          files: dist/*

@@ -42,7 +42,7 @@ consumo por un LLM, con estas propiedades:
 
 ## Estado actual (contrastado, no deducido)
 
-- Crate `rust/`: tests en verde, binario de 21,5 MB, sin Python en tiempo de
+- Crate (en la raíz): tests en verde, binario de 21,5 MB, sin Python en tiempo de
   ejecución.
 - La ruta Python (`pdf_to_md/`, Docker) se ha retirado: el binario Rust es el
   producto y `tools/harness.py` conserva los goldens como oráculo histórico.

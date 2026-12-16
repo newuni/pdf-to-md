@@ -76,8 +76,6 @@ fn fmt_drawing(name: &str, pno: usize, d: &Drawing) -> String {
 fn dump() -> Result<()> {
     let name = std::env::var("DRAWINGS_PDF").context("DRAWINGS_PDF")?;
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .context("repo root")?
         .to_path_buf();
     let doc = Document::load(root.join("input").join(&name))?;
     let pages = doc.get_pages();

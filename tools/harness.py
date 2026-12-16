@@ -27,7 +27,7 @@ import unicodedata
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_BIN = ROOT / "rust" / "target" / "release" / "pdf-to-md"
+DEFAULT_BIN = ROOT / "target" / "release" / "pdf-to-md"
 
 
 ANCHOR = re.compile(

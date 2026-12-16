@@ -24,10 +24,10 @@ import pymupdf as fitz
 ROOT = Path(__file__).resolve().parent.parent
 SAMPLE = ROOT / "samples" / "scanned-ureta.pdf"
 SOURCE = ROOT / "input" / "ureta-funcional-cliente.pdf"
-BIN = ROOT / "rust" / "target" / "release" / "pdf-to-md"
+BIN = ROOT / "target" / "release" / "pdf-to-md"
 
 # Texto que vive en las imágenes del PDF original y por eso NO está en su capa
-# de texto. Verificado OCRizando cada XObject por separado (ocrs, rust/target/
+# de texto. Verificado OCRizando cada XObject por separado (ocrs, target/
 # debug/ocrpng): xref 9 (936x230) la tabla del panel, xref 19 (750x54) la
 # barra de plantillas, xref 25 (189x44) el logotipo y xref 12 (1429x493) el pie
 # de página 0. La normalización descarta la puntuación, así que sólo importan
@@ -95,7 +95,7 @@ def ground_truth() -> str:
 def ocr_markdown() -> str:
     import tempfile
 
-    binary = BIN if BIN.exists() else ROOT / "rust" / "target" / "debug" / "pdf-to-md"
+    binary = BIN if BIN.exists() else ROOT / "target" / "debug" / "pdf-to-md"
     with tempfile.TemporaryDirectory(prefix="pdf-to-md-val5-") as tmp:
         dest = Path(tmp) / "out.md"
         subprocess.run(

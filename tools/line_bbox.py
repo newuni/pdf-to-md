@@ -1,6 +1,6 @@
 """Compare MuPDF's line bbox with the union of its char bboxes.
 
-Run:  python3 rust/tools/line_bbox.py "input/some.pdf" [page ...]
+Run:  python3 tools/line_bbox.py "input/some.pdf" [page ...]
 """
 
 import sys

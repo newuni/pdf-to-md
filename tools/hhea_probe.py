@@ -4,7 +4,7 @@
 descender, so a subset whose `hhea` disagrees with MuPDF's own reading shows up
 as a wrong line bbox. Run:
 
-    python3 rust/tools/hhea_probe.py "input/some.pdf" [page ...]
+    python3 tools/hhea_probe.py "input/some.pdf" [page ...]
 """
 
 import sys

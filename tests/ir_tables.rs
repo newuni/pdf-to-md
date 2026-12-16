@@ -15,8 +15,10 @@ use pdf_to_md::ir::{BlockKind, Document as Ir};
 /// test que lea de ahí sólo funciona en el directorio de trabajo y falla en CI.
 const TABLES_PDF: &str = "samples/tables-bbdd.pdf";
 
+/// El crate vive en la raíz del repositorio, así que el directorio del manifiesto
+/// ya es la raíz.
 fn root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
 
 use std::path::PathBuf;

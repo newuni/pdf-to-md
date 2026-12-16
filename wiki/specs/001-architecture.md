@@ -77,7 +77,7 @@ serializar el IR a JSON para depurar y para goldens parciales.
 
 ## ADR-0004 — `p4l` es el motor activo
 
-**Decisión**: `rust/src/p4l/` (~7k líneas, 184 tests) **es** el motor puro
+**Decisión**: `src/p4l/` (~7k líneas, 184 tests) **es** el motor puro
 Rust: `p4l::page::run_page` interpreta el content stream y produce texto con
 geometría; `p4l::rag::to_markdown` es el ensamblador.
 

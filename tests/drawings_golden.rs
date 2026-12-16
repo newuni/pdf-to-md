@@ -1,12 +1,12 @@
 //! Golden test for the `get_drawings` port.
 //!
 //! Every PDF under `input/` is run through `extract_drawings` and compared with
-//! the output of `rust/tools/drawings_probe.py` over the same files, produced
+//! the output of `tools/drawings_probe.py` over the same files, produced
 //! by the Python runtime in Docker:
 //!
 //! ```sh
 //! docker run --rm --entrypoint python3 -v "$PWD":/repo -w /repo pdf-to-md:full \
-//!   rust/tools/drawings_probe.py 'input/*.pdf' > rust/tests/golden/drawings.txt
+//!   tools/drawings_probe.py 'input/*.pdf' > tests/golden/drawings.txt
 //! ```
 //!
 //! Rotated pages are skipped: the probe calls `remove_rotation`, which rewrites
@@ -121,10 +121,8 @@ fn summarize(root: &Path, name: &str) -> Result<(usize, usize, String)> {
            wiki/status.md"]
 fn drawings_match_the_python_probe() -> Result<()> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .context("repo root")?
         .to_path_buf();
-    let golden = std::fs::read_to_string(root.join("rust/tests/golden/drawings.txt"))?;
+    let golden = std::fs::read_to_string(root.join("tests/golden/drawings.txt"))?;
 
     let mut names: Vec<String> = std::fs::read_dir(root.join("input"))
         .context("input/")?

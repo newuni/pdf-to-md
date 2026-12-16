@@ -3,9 +3,9 @@
 pymupdf only exists in the Docker image and the Rust binary only on the host,
 so the comparison runs in two steps:
 
-    docker run ... pdf-to-md:full rust/tools/chars_diff.py truth input.pdf 0 \
+    docker run ... pdf-to-md:full tools/chars_diff.py truth input.pdf 0 \
         > /tmp/truth.json
-    python3 rust/tools/chars_diff.py cmp /tmp/truth.json input.pdf 0
+    python3 tools/chars_diff.py cmp /tmp/truth.json input.pdf 0
 """
 
 import json
