@@ -10,6 +10,18 @@ use rten::Model;
 const DETECTION: &[u8] = include_bytes!("../models/text-detection.onnx");
 const RECOGNITION: &[u8] = include_bytes!("../models/text-recognition.onnx");
 
+/// `OcrEngine` se puede compartir entre hilos: sus modelos son
+/// `dyn Model + Send + Sync` y su API es `&self`. Compartirlo evita duplicar
+/// los 12,21 MB de pesos por cada hilo de OCR.
+///
+/// La aserción es de tiempo de compilación: si `ocrs` dejara de ser `Sync`, el
+/// build falla aquí en vez de en el pipeline.
+fn assert_engine_is_sync()
+where
+    OcrEngine: Sync,
+{
+}
+
 /// Si el motor OCR llegó a instanciarse alguna vez (REQ-IR-9).
 static LOADED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -21,6 +33,7 @@ pub fn is_initialized() -> bool {
 
 /// Construye el motor con los modelos incrustados.
 pub fn engine() -> Result<OcrEngine> {
+    assert_engine_is_sync();
     let detection = Model::load_static_slice(DETECTION).context("modelo de detección")?;
     let recognition = Model::load_static_slice(RECOGNITION).context("modelo de reconocimiento")?;
     let params = OcrEngineParams {
@@ -34,7 +47,7 @@ pub fn engine() -> Result<OcrEngine> {
 }
 
 /// Reconoce el texto de un raster RGB.
-pub fn recognize(engine: &mut OcrEngine, rgb: &[u8], width: u32, height: u32) -> Result<String> {
+pub fn recognize(engine: &OcrEngine, rgb: &[u8], width: u32, height: u32) -> Result<String> {
     let source = ImageSource::from_bytes(rgb, (width, height)).context("raster de entrada")?;
     let input = engine.prepare_input(source).context("preparar entrada")?;
     let words = engine.detect_words(&input).context("detectar palabras")?;
@@ -59,7 +72,7 @@ pub fn recognize(engine: &mut OcrEngine, rgb: &[u8], width: u32, height: u32) ->
 /// `ocrs` no expone una confianza por palabra, así que `confidence` se fija en
 /// `1.0` y se documenta como tal en vez de inventarla.
 pub fn recognize_rich(
-    engine: &mut OcrEngine,
+    engine: &OcrEngine,
     rgb: &[u8],
     width: u32,
     height: u32,
@@ -111,10 +124,10 @@ mod tests {
     /// El binario debe reconocer texto sin red ni `~/.cache/ocrs`.
     #[test]
     fn recognize_reads_embedded_models() {
-        let mut engine = engine().expect("motor");
+        let engine = engine().expect("motor");
         // 40x10 px en blanco: sin texto, no debe fallar.
         let rgb = vec![255u8; 40 * 10 * 3];
-        let text = recognize(&mut engine, &rgb, 40, 10).expect("ocr");
+        let text = recognize(&engine, &rgb, 40, 10).expect("ocr");
         assert!(text.is_empty() || !text.trim().is_empty());
     }
 
@@ -138,15 +151,14 @@ mod tests {
         let placements = crate::extract::image_placements(&doc, &page, height).expect("placements");
         assert!(!placements.is_empty(), "el PDF no trae imágenes");
 
-        let mut engine = engine().expect("motor");
+        let engine = engine().expect("motor");
         let mut alnum = 0;
         for p in &placements {
             let Ok(raw) = crate::extract::raw_image(&doc, p.xref) else {
                 continue;
             };
             let Some(rgb) = raw.to_rgb() else { continue };
-            let text =
-                recognize(&mut engine, &rgb, raw.width as u32, raw.height as u32).expect("ocr");
+            let text = recognize(&engine, &rgb, raw.width as u32, raw.height as u32).expect("ocr");
             alnum += text.chars().filter(|c| c.is_alphanumeric()).count();
         }
         assert!(alnum > 0, "el OCR no produjo ningún carácter alfanumérico");
