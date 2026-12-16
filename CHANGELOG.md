@@ -4,6 +4,15 @@ The Rust binary takes its own version series (`rust-v*` tags). The Python
 package below is retired: `pdf_to_md/`, `scripts/`, `Dockerfile` and
 `pyproject.toml` are gone, and the Rust pipeline needs no external binary.
 
+## Rust 0.1.1
+
+- Cross-platform CI green on macOS, Linux and Windows, with the 25 MB ceiling
+  enforced on every run.
+- Goldens frozen in `reference/<stem>.md`; `tools/harness.py` compares against
+  them without needing `pymupdf4llm`.
+- Python package and Docker retired; `CHANGELOG.md` and `README.md` follow the
+  Rust series.
+
 ## Rust 0.1.0
 
 - Single self-contained binary: `lopdf`, an own content-stream interpreter and
