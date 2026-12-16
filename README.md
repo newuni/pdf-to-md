@@ -34,7 +34,7 @@ short-circuits before instantiating the engine.
 
 ## Constraints
 
-- **≤ 25 MB** for the release binary (`REQ-PERF-1`); currently ~21.5 MB.
+- **≤ 25 MB** for the release binary (`REQ-PERF-1`); currently ~21.8 MB.
 - No external binaries at runtime; the OCR models ship inside it.
 - Specs under `wiki/specs/` are normative; `wiki/status.md` records what was
   done and with which evidence.
@@ -43,9 +43,9 @@ Measured on Apple Silicon, `--release` (`008-performance`):
 
 | | |
 | --- | --- |
-| PDF de texto | 9 páginas/s |
-| PDF escaneado con OCR | 3 páginas/s |
-| Arranque del binario | ~10 ms |
+| Text PDF | 9 pages/s |
+| Scanned PDF with OCR | 3 pages/s |
+| Binary startup | ~10 ms |
 
 ## Repository Layout
 
@@ -55,14 +55,14 @@ Measured on Apple Silicon, `--release` (`008-performance`):
 - `output/`: generated Markdown artifacts.
 - `reference/`: goldens (`<stem>.md` per sample, plus the reference PNGs).
 - `samples/`: small PDFs for regression checks.
-- `tools/`: validation harness (`harness.py`) and measurement scripts.
+- `tools/`: validation harness (`harness.py`), batch auditor (`audit_batch.py`)
+  and measurement scripts.
 - `wiki/specs/`: specification-driven development specs.
 - `wiki/status.md`: task-by-task state with evidence (local, not versioned).
 
 ## Development
 
 ```bash
-cd rust
 cargo test          # unit and integration tests
 cargo build --release
 ```
@@ -79,6 +79,13 @@ python3 tools/harness.py --oracle --update   # regenerate the goldens
 the original scan.
 
 ## Usage
+
+`--images-dir` writes each image as a PNG and links it from the Markdown. Without
+it the images keep the `#img-N` anchor and nothing touches the disk:
+
+```bash
+pdf-to-md --images-dir images/ input/Doc.pdf output/Doc.md
+```
 
 Image OCR is on by default. Disable only if needed:
 
