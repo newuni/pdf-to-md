@@ -80,6 +80,7 @@ jobs:
           New-Item -ItemType Directory -Path dist -Force | Out-Null
           Copy-Item target/release/pdf-to-md.exe "dist/$name.exe"
           Compress-Archive -Path "dist/$name.exe" -DestinationPath "dist/$name.zip"
+          Remove-Item "dist/$name.exe"
           $hash = (Get-FileHash "dist/$name.zip" -Algorithm SHA256).Hash.ToLower()
           "$hash  $name.zip" | Out-File -Encoding ascii "dist/$name.zip.sha256"
           Get-Content "dist/$name.zip.sha256"
