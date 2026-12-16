@@ -10,7 +10,6 @@ use crate::p4l::font::{
     TEXT_FONT_BOLD, TEXT_FONT_ITALIC, TEXT_FONT_MONOSPACED, TEXT_FONT_SUPERSCRIPT,
 };
 
-
 /// Renderiza el IR. El orden de los bloques es el del IR (REQ-MD-11).
 pub fn render(doc: &Document) -> String {
     let mut out = String::new();
@@ -43,8 +42,7 @@ pub fn render(doc: &Document) -> String {
         out += &format!("<!-- page={} -->\n", i + 1);
     }
     // REQ-MD-10: colapsa los espacios múltiples y los saltos repetidos.
-    out
-        .replace(" \n", "\n")
+    out.replace(" \n", "\n")
         .replace("  ", " ")
         .replace("\n\n\n", "\n\n")
 }
@@ -158,7 +156,6 @@ fn cell_name(cell: &crate::ir::Cell, i: usize) -> String {
     name.replace('\n', "<br>")
 }
 
-
 /// Un trozo con su estilo y su enlace.
 fn inline(s: &ir::Span) -> String {
     let mut prefix = String::new();
@@ -220,7 +217,12 @@ fn escape_uri(uri: &str) -> String {
 
 /// El bloque de una imagen (REQ-MD-3 y REQ-MD-4).
 fn image_block(page: usize, img: &ir::Image) -> String {
-    let mut out = format!("![figura p{}-{}](#img-{})\n", page + 1, img.id + 1, img.id + 1);
+    let mut out = format!(
+        "![figura p{}-{}](#img-{})\n",
+        page + 1,
+        img.id + 1,
+        img.id + 1
+    );
     if let Some(ocr) = &img.ocr {
         out += &format!("[OCR_IMAGE page={} index={}]\n", page + 1, img.id + 1);
         out += ocr.text.trim_end();
@@ -321,62 +323,64 @@ mod tests {
         let md = rendered(repeated);
         assert!(!md.contains("pie"), "marcado como repetido se emite: {md}");
     }
-#[cfg(test)]
-mod ir_table_tests {
-    use super::table_markdown;
-    use crate::ir::{Cell, Table};
+    #[cfg(test)]
+    mod ir_table_tests {
+        use super::table_markdown;
+        use crate::ir::{Cell, Table};
 
-    fn cell(text: &str) -> Cell {
-        Cell {
-            text: text.into(),
-            bbox: crate::ir::Rect::default(),
-            colspan: 1,
-            rowspan: 1,
+        fn cell(text: &str) -> Cell {
+            Cell {
+                text: text.into(),
+                bbox: crate::ir::Rect::default(),
+                colspan: 1,
+                rowspan: 1,
+            }
+        }
+
+        #[test]
+        fn an_empty_header_cell_is_named_by_its_position() {
+            let table = Table {
+                rows: vec![vec![cell("Nombre"), cell("")], vec![cell("a"), cell("b")]],
+                header: Some(0),
+            };
+            assert_eq!(
+                table_markdown(&table),
+                "|Nombre|Col2|\n|---|---|\n|a|b|\n\n"
+            );
+        }
+
+        #[test]
+        fn an_internal_header_row_is_skipped() {
+            let table = Table {
+                rows: vec![
+                    vec![cell("Cabecera"), cell("Otra")],
+                    vec![cell("uno"), cell("dos")],
+                ],
+                header: Some(0),
+            };
+            // La primera fila es la cabecera: sólo sale la segunda.
+            assert_eq!(
+                table_markdown(&table),
+                "|Cabecera|Otra|\n|---|---|\n|uno|dos|\n\n"
+            );
+        }
+
+        #[test]
+        fn a_line_break_inside_a_cell_becomes_a_br() {
+            let table = Table {
+                rows: vec![vec![cell("a"), cell("b")], vec![cell("x\ny"), cell("z")]],
+                header: Some(0),
+            };
+            assert!(table_markdown(&table).contains("|x<br>y|z|"));
+        }
+
+        #[test]
+        fn a_table_without_columns_renders_as_nothing() {
+            let table = Table {
+                rows: vec![],
+                header: Some(0),
+            };
+            assert_eq!(table_markdown(&table), "");
         }
     }
-
-    #[test]
-    fn an_empty_header_cell_is_named_by_its_position() {
-        let table = Table {
-            rows: vec![vec![cell("Nombre"), cell("")], vec![cell("a"), cell("b")]],
-            header: Some(0),
-        };
-        assert_eq!(
-            table_markdown(&table),
-            "|Nombre|Col2|\n|---|---|\n|a|b|\n\n"
-        );
-    }
-
-    #[test]
-    fn an_internal_header_row_is_skipped() {
-        let table = Table {
-            rows: vec![
-                vec![cell("Cabecera"), cell("Otra")],
-                vec![cell("uno"), cell("dos")],
-            ],
-            header: Some(0),
-        };
-        // La primera fila es la cabecera: sólo sale la segunda.
-        assert_eq!(
-            table_markdown(&table),
-            "|Cabecera|Otra|\n|---|---|\n|uno|dos|\n\n"
-        );
-    }
-
-    #[test]
-    fn a_line_break_inside_a_cell_becomes_a_br() {
-        let table = Table {
-            rows: vec![vec![cell("a"), cell("b")], vec![cell("x\ny"), cell("z")]],
-            header: Some(0),
-        };
-        assert!(table_markdown(&table).contains("|x<br>y|z|"));
-    }
-
-    #[test]
-    fn a_table_without_columns_renders_as_nothing() {
-        let table = Table { rows: vec![], header: Some(0) };
-        assert_eq!(table_markdown(&table), "");
-    }
-}
-
 }

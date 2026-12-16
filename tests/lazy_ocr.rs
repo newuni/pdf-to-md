@@ -62,10 +62,9 @@ fn a_text_only_pdf_does_not_load_the_models() {
 
 /// Un PDF de una página con una imagen Group 4 a página completa.
 fn with_image() -> Vec<u8> {
-    let data = std::fs::read(
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/golden/ccitt.g4"),
-    )
-    .expect("fixture ccitt.g4");
+    let data =
+        std::fs::read(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/golden/ccitt.g4"))
+            .expect("fixture ccitt.g4");
 
     let mut out = format!(
         r#"%%PDF-1.4
@@ -90,9 +89,7 @@ stream
     .into_bytes();
     out.extend_from_slice(&data);
     out.extend_from_slice(b"endstream\nendobj\n");
-    out.extend_from_slice(
-        b"trailer << /Size 101 /Root 1 0 R >>\nstartxref\n0\n%%EOF\n",
-    );
+    out.extend_from_slice(b"trailer << /Size 101 /Root 1 0 R >>\nstartxref\n0\n%%EOF\n");
     out
 }
 

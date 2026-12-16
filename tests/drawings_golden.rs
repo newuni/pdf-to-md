@@ -16,9 +16,9 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 use lopdf::Document;
-use sha2::Digest;
 use pdf_to_md::p4l::drawings::{Drawing, Item, Kind};
 use pdf_to_md::p4l::page::extract_drawings;
+use sha2::Digest;
 
 fn fmt_point(p: (f64, f64)) -> String {
     format!("({:.2}, {:.2})", p.0, p.1)
@@ -47,8 +47,15 @@ fn fmt_item(item: &Item) -> String {
         Item::Line { p0, p1 } => format!("l {} {}", fmt_point(*p0), fmt_point(*p1)),
         Item::Curve(pts) | Item::Quad(pts) => format!(
             "{} {}",
-            if matches!(item, Item::Quad(_)) { "qu" } else { "c" },
-            pts.iter().map(|p| fmt_point(*p)).collect::<Vec<_>>().join(" ")
+            if matches!(item, Item::Quad(_)) {
+                "qu"
+            } else {
+                "c"
+            },
+            pts.iter()
+                .map(|p| fmt_point(*p))
+                .collect::<Vec<_>>()
+                .join(" ")
         ),
     }
 }
@@ -120,8 +127,7 @@ fn summarize(root: &Path, name: &str) -> Result<(usize, usize, String)> {
            44 dibujos de 1-3 items donde el port emite 17 de hasta 8. Segue en \
            wiki/status.md"]
 fn drawings_match_the_python_probe() -> Result<()> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .to_path_buf();
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).to_path_buf();
     let golden = std::fs::read_to_string(root.join("tests/golden/drawings.txt"))?;
 
     let mut names: Vec<String> = std::fs::read_dir(root.join("input"))

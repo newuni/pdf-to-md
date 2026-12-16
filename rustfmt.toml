@@ -1,0 +1,4 @@
+# Sólo se fija `edition`, para que `cargo fmt --check` en CI no dependa de la
+# versión de rustfmt ni de la adivinación. El resto queda en el valor por
+# defecto: el código ya está formateado así y cambiar `max_width` sería ruido.
+edition = "2021"

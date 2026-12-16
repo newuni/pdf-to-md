@@ -12,10 +12,7 @@ pub struct Args {
     #[arg(long, help = "Overwrite output if it already exists.")]
     pub force: bool,
 
-    #[arg(
-        long,
-        help = "Disable image OCR enrichment (ON by default)."
-    )]
+    #[arg(long, help = "Disable image OCR enrichment (ON by default).")]
     pub no_image_ocr: bool,
 
     #[arg(
@@ -110,7 +107,10 @@ pub fn normalize_argv_for_subcommands(argv: Vec<String>) -> Vec<String> {
             }
             break;
         }
-        if OPTS_WITH_VALUE.iter().any(|o| tok.starts_with(&format!("{o}="))) {
+        if OPTS_WITH_VALUE
+            .iter()
+            .any(|o| tok.starts_with(&format!("{o}=")))
+        {
             i += 1;
             continue;
         }
@@ -130,10 +130,7 @@ pub fn normalize_argv_for_subcommands(argv: Vec<String>) -> Vec<String> {
         None => return argv,
     };
 
-    if matches!(
-        argv[first_pos].as_str(),
-        "convert" | "batch" | "ir"
-    ) {
+    if matches!(argv[first_pos].as_str(), "convert" | "batch" | "ir") {
         return argv;
     }
 
@@ -155,12 +152,7 @@ mod tests {
             "Doc.pdf".to_string(),
         ];
         let out = normalize_argv_for_subcommands(argv);
-        assert_eq!(
-            out,
-            vec![
-                "--backend", "poppler", "convert", "Doc.pdf"
-            ]
-        );
+        assert_eq!(out, vec!["--backend", "poppler", "convert", "Doc.pdf"]);
     }
 
     #[test]
@@ -173,12 +165,7 @@ mod tests {
             "Doc.pdf".to_string(),
         ];
         let out = normalize_argv_for_subcommands(argv);
-        assert_eq!(
-            out,
-            vec![
-                "--image-ocr-lang", "eng", "convert", "Doc.pdf"
-            ]
-        );
+        assert_eq!(out, vec!["--image-ocr-lang", "eng", "convert", "Doc.pdf"]);
     }
 
     #[test]

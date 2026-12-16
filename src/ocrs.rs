@@ -4,7 +4,7 @@
 //! funciona sin red y sin `~/.cache/ocrs`.
 
 use anyhow::{Context, Result};
-use ocrs::{OcrEngine, OcrEngineParams, ImageSource, TextItem};
+use ocrs::{ImageSource, OcrEngine, OcrEngineParams, TextItem};
 use rten::Model;
 
 const DETECTION: &[u8] = include_bytes!("../models/text-detection.onnx");
@@ -21,10 +21,8 @@ pub fn is_initialized() -> bool {
 
 /// Construye el motor con los modelos incrustados.
 pub fn engine() -> Result<OcrEngine> {
-    let detection = Model::load_static_slice(DETECTION)
-        .context("modelo de detección")?;
-    let recognition = Model::load_static_slice(RECOGNITION)
-        .context("modelo de reconocimiento")?;
+    let detection = Model::load_static_slice(DETECTION).context("modelo de detección")?;
+    let recognition = Model::load_static_slice(RECOGNITION).context("modelo de reconocimiento")?;
     let params = OcrEngineParams {
         detection_model: Some(detection),
         recognition_model: Some(recognition),
@@ -36,14 +34,8 @@ pub fn engine() -> Result<OcrEngine> {
 }
 
 /// Reconoce el texto de un raster RGB.
-pub fn recognize(
-    engine: &mut OcrEngine,
-    rgb: &[u8],
-    width: u32,
-    height: u32,
-) -> Result<String> {
-    let source = ImageSource::from_bytes(rgb, (width, height))
-        .context("raster de entrada")?;
+pub fn recognize(engine: &mut OcrEngine, rgb: &[u8], width: u32, height: u32) -> Result<String> {
+    let source = ImageSource::from_bytes(rgb, (width, height)).context("raster de entrada")?;
     let input = engine.prepare_input(source).context("preparar entrada")?;
     let words = engine.detect_words(&input).context("detectar palabras")?;
     let lines = engine.find_text_lines(&input, &words);
@@ -72,8 +64,7 @@ pub fn recognize_rich(
     width: u32,
     height: u32,
 ) -> Result<crate::ir::OcrResult> {
-    let source = ImageSource::from_bytes(rgb, (width, height))
-        .context("raster de entrada")?;
+    let source = ImageSource::from_bytes(rgb, (width, height)).context("raster de entrada")?;
     let input = engine.prepare_input(source).context("preparar entrada")?;
     let words = engine.detect_words(&input).context("detectar palabras")?;
     let lines = engine.find_text_lines(&input, &words);
@@ -144,8 +135,7 @@ mod tests {
             .expect("diccionario")
             .clone();
         let height = crate::extract::page_height(&page);
-        let placements =
-            crate::extract::image_placements(&doc, &page, height).expect("placements");
+        let placements = crate::extract::image_placements(&doc, &page, height).expect("placements");
         assert!(!placements.is_empty(), "el PDF no trae imágenes");
 
         let mut engine = engine().expect("motor");
@@ -155,8 +145,8 @@ mod tests {
                 continue;
             };
             let Some(rgb) = raw.to_rgb() else { continue };
-            let text = recognize(&mut engine, &rgb, raw.width as u32, raw.height as u32)
-                .expect("ocr");
+            let text =
+                recognize(&mut engine, &rgb, raw.width as u32, raw.height as u32).expect("ocr");
             alnum += text.chars().filter(|c| c.is_alphanumeric()).count();
         }
         assert!(alnum > 0, "el OCR no produjo ningún carácter alfanumérico");
@@ -168,7 +158,15 @@ mod sizes {
     use super::*;
     #[test]
     fn embedded_model_sizes() {
-        println!("detection={} recognition={}", DETECTION.len(), RECOGNITION.len());
-        println!("primeros bytes: {:?} {:?}", &DETECTION[..8], &RECOGNITION[..8]);
+        println!(
+            "detection={} recognition={}",
+            DETECTION.len(),
+            RECOGNITION.len()
+        );
+        println!(
+            "primeros bytes: {:?} {:?}",
+            &DETECTION[..8],
+            &RECOGNITION[..8]
+        );
     }
 }

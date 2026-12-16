@@ -355,7 +355,10 @@ pub fn edges_to_intersections(
                 && v.x0 >= h.x0 - x_tolerance
                 && v.x0 <= h.x1 + x_tolerance
             {
-                let vertex = Vertex { x: v.x0, top: h.top };
+                let vertex = Vertex {
+                    x: v.x0,
+                    top: h.top,
+                };
                 match out.iter_mut().find(|(k, _)| *k == vertex) {
                     Some((_, cross)) => {
                         cross.v.push(v.clone());
@@ -462,7 +465,12 @@ mod tests {
     }
 
     fn h_edge_at(x0: f64, x1: f64, top: f64) -> Edge {
-        Edge { top, bottom: top, doctop: top, ..h_edge(x0, x1) }
+        Edge {
+            top,
+            bottom: top,
+            doctop: top,
+            ..h_edge(x0, x1)
+        }
     }
 
     fn v_edge(top: f64, bottom: f64) -> Edge {
@@ -482,10 +490,12 @@ mod tests {
     }
 
     fn v_edge_at(x: f64, top: f64, bottom: f64) -> Edge {
-        Edge { x0: x, x1: x, ..v_edge(top, bottom) }
+        Edge {
+            x0: x,
+            x1: x,
+            ..v_edge(top, bottom)
+        }
     }
-
-
 
     #[test]
     fn horizontal_edges_within_tolerance_join() {
@@ -649,8 +659,14 @@ mod tests {
         let edges = vec![
             h_edge(0.0, 10.0),
             h_edge(12.0, 20.0),
-            Edge { top: 50.0, ..h_edge(0.0, 10.0) },
-            Edge { top: 50.0, ..h_edge(12.0, 20.0) },
+            Edge {
+                top: 50.0,
+                ..h_edge(0.0, 10.0)
+            },
+            Edge {
+                top: 50.0,
+                ..h_edge(12.0, 20.0)
+            },
         ];
         let out = merge_edges(&edges, 0.0, 0.0, 3.0, 3.0);
         assert_eq!(out.len(), 2);

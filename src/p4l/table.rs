@@ -27,10 +27,7 @@ fn edge_bboxes(cross: &Cross, vertical: bool) -> Vec<Rect> {
     } else {
         cross.h.iter().map(obj_to_bbox).collect()
     };
-    out.sort_by(|a, b| {
-        a.partial_cmp(b)
-            .unwrap_or(std::cmp::Ordering::Equal)
-    });
+    out.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
     out.dedup();
     out
 }
@@ -59,11 +56,7 @@ fn edge_connects(ints: &[(Vertex, Cross)], p1: Vertex, p2: Vertex) -> bool {
 
 /// `find_smallest_cell`: the cell whose top-left corner is `points[i]`, if
 /// any.
-fn find_smallest_cell(
-    ints: &[(Vertex, Cross)],
-    points: &[Vertex],
-    i: usize,
-) -> Option<Rect> {
+fn find_smallest_cell(ints: &[(Vertex, Cross)], points: &[Vertex], i: usize) -> Option<Rect> {
     if i + 1 == points.len() {
         return None;
     }
@@ -395,16 +388,16 @@ pub fn header_lines(
 }
 
 /// The whole page, used to measure a character bbox against itself.
-const FULL: Rect = (f64::NEG_INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::INFINITY);
+const FULL: Rect = (
+    f64::NEG_INFINITY,
+    f64::NEG_INFINITY,
+    f64::INFINITY,
+    f64::INFINITY,
+);
 
 /// `pymupdf.EMPTY_RECT()`: MuPDF's finite infinities. It is the identity of
 /// `|=`, so a union started from it holds only the boxes added to it.
-const EMPTY_RECT: Rect = (
-    2147483520.0,
-    2147483520.0,
-    -2147483648.0,
-    -2147483648.0,
-);
+const EMPTY_RECT: Rect = (2147483520.0, 2147483520.0, -2147483648.0, -2147483648.0);
 
 /// The page services `_get_header` reads. The rag path implements them from
 /// the parsed page; the tests use a fake one.
@@ -483,8 +476,7 @@ impl Table {
             .filter(|c| char_in_bbox(c, row.bbox))
             .cloned()
             .collect();
-        row
-            .cells
+        row.cells
             .iter()
             .map(|cell| match cell {
                 None => String::new(),
@@ -555,8 +547,7 @@ impl Table {
             .spans(clip)
             .into_iter()
             .filter(|s| {
-                !super::utils::is_ascii_white(&s.text)
-                    && s.flags & TEXT_FONT_SUPERSCRIPT == 0
+                !super::utils::is_ascii_white(&s.text) && s.flags & TEXT_FONT_SUPERSCRIPT == 0
             })
             .collect();
         spans.sort_by(|a, b| b.bbox.3.partial_cmp(&a.bbox.3).unwrap());
@@ -609,7 +600,9 @@ impl Table {
         let mut select: Vec<f64> = Vec::new();
         for top in &word_tops {
             let crossing = col_x.iter().flatten().any(|x| {
-                word_rects.iter().any(|r| r.1 == *top && r.0 < *x && r.2 > *x)
+                word_rects
+                    .iter()
+                    .any(|r| r.1 == *top && r.0 < *x && r.2 > *x)
             });
             if crossing {
                 break;
@@ -634,10 +627,10 @@ impl Table {
         let hdr_names = hdr_cells
             .iter()
             .map(|c| match c {
-                Some(r) => super::utils::strip(&page.textbox(*r)
-                    .replace('\n', " ")
-                    .replace("  ", " "))
-                .to_string(),
+                Some(r) => {
+                    super::utils::strip(&page.textbox(*r).replace('\n', " ").replace("  ", " "))
+                        .to_string()
+                }
                 None => String::new(),
             })
             .collect();
@@ -734,9 +727,9 @@ fn has_text(r: Rect, text: &mut Option<Vec<Rect>>, chars: &[Char]) -> bool {
             .map(|c| c.bbox)
             .collect()
     });
-    bboxes.iter().any(|b| {
-        b.0 < r.2 && b.2 > r.0 && b.1 < r.3 && b.3 > r.1
-    })
+    bboxes
+        .iter()
+        .any(|b| b.0 < r.2 && b.2 > r.0 && b.1 < r.3 && b.3 > r.1)
 }
 
 /// `cells_to_tables`: group the cells into contiguous tables, drop the ones
@@ -793,9 +786,19 @@ pub fn cells_to_tables(cells: &[Rect], chars: &[Char]) -> Vec<Vec<Rect>> {
     let mut kept: Vec<Vec<Rect>> = Vec::new();
     for table in tables {
         let r = table.iter().fold(
-            (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY),
+            (
+                f64::INFINITY,
+                f64::INFINITY,
+                f64::NEG_INFINITY,
+                f64::NEG_INFINITY,
+            ),
             |acc, c| {
-                (acc.0.min(c.0), acc.1.min(c.1), acc.2.max(c.2), acc.3.max(c.3))
+                (
+                    acc.0.min(c.0),
+                    acc.1.min(c.1),
+                    acc.2.max(c.2),
+                    acc.3.max(c.3),
+                )
             },
         );
         let x0_vals: Vec<f64> = table.iter().map(|c| c.0).collect();
@@ -932,10 +935,10 @@ mod tests {
         ];
         let rows = cells_to_rows(&cells);
         assert_eq!(rows.len(), 2);
-        assert_eq!(rows[0].cells, vec![
-            Some((0.0, 0.0, 10.0, 10.0)),
-            Some((10.0, 0.0, 20.0, 10.0)),
-        ]);
+        assert_eq!(
+            rows[0].cells,
+            vec![Some((0.0, 0.0, 10.0, 10.0)), Some((10.0, 0.0, 20.0, 10.0)),]
+        );
         assert_eq!(rows[0].bbox, (0.0, 0.0, 20.0, 10.0));
     }
 
@@ -949,10 +952,13 @@ mod tests {
         ];
         let rows = cells_to_rows(&cells);
         assert_eq!(rows[0].cells, vec![Some((0.0, 0.0, 10.0, 10.0)), None]);
-        assert_eq!(rows[1].cells, vec![
-            Some((0.0, 10.0, 10.0, 20.0)),
-            Some((10.0, 10.0, 20.0, 20.0)),
-        ]);
+        assert_eq!(
+            rows[1].cells,
+            vec![
+                Some((0.0, 10.0, 10.0, 20.0)),
+                Some((10.0, 10.0, 20.0, 20.0)),
+            ]
+        );
     }
 
     #[test]
@@ -1000,11 +1006,7 @@ mod tests {
     }
 
     fn sc(c: char, bbox: Rect, origin: (f64, f64)) -> super::super::span::SpanChar {
-        super::super::span::SpanChar {
-            c,
-            bbox,
-            origin,
-        }
+        super::super::span::SpanChar { c, bbox, origin }
     }
 
     /// One span of `text` over `bbox`, split one character per `step` units.
@@ -1019,7 +1021,18 @@ mod tests {
         let chars: Vec<super::super::span::SpanChar> = text
             .chars()
             .enumerate()
-            .map(|(i, c)| sc(c, (bbox.0 + i as f64 * step, bbox.1, bbox.0 + (i as f64 + 1.0) * step, bbox.3), (bbox.0 + i as f64 * step, bbox.3)))
+            .map(|(i, c)| {
+                sc(
+                    c,
+                    (
+                        bbox.0 + i as f64 * step,
+                        bbox.1,
+                        bbox.0 + (i as f64 + 1.0) * step,
+                        bbox.3,
+                    ),
+                    (bbox.0 + i as f64 * step, bbox.3),
+                )
+            })
             .collect();
         super::super::span::Span {
             chars,
@@ -1070,7 +1083,10 @@ mod tests {
     #[test]
     fn markdown_mode_wraps_bold_and_joins_with_br() {
         let blocks = block(vec![
-            line(vec![span("ab", CELL, 5.0, (1.0, 0.0), 0, TEXT_BOLD)], (1.0, 0.0)),
+            line(
+                vec![span("ab", CELL, 5.0, (1.0, 0.0), 0, TEXT_BOLD)],
+                (1.0, 0.0),
+            ),
             line(vec![span("cd", CELL, 5.0, (1.0, 0.0), 0, 0)], (1.0, 0.0)),
         ]);
         assert_eq!(extract_cells(&blocks, CELL, true, false), "**ab**<br>cd");
@@ -1265,7 +1281,10 @@ mod tests {
             letter_block('b', (10.0, 0.0, 20.0, 10.0)),
         ];
         assert_eq!(extract_cells(&blocks, CELL, true, false), "a<br>");
-        assert_eq!(extract_cells(&blocks, (10.0, 0.0, 20.0, 10.0), true, false), "b");
+        assert_eq!(
+            extract_cells(&blocks, (10.0, 0.0, 20.0, 10.0), true, false),
+            "b"
+        );
     }
 
     fn span_at(y0: f64, y1: f64, flags: u32) -> super::super::span::Span {
@@ -1326,10 +1345,7 @@ mod tests {
 
     #[test]
     fn going_back_from_bold_to_plain_stops_the_walk() {
-        let mut spans = vec![
-            span_at(10.0, 20.0, TEXT_FONT_BOLD),
-            span_at(0.0, 8.0, 0),
-        ];
+        let mut spans = vec![span_at(10.0, 20.0, TEXT_FONT_BOLD), span_at(0.0, 8.0, 0)];
         let (select, _, bolds) = header_lines(&mut spans, 3.0);
         assert_eq!(select, vec![20.0]);
         assert_eq!(bolds, vec![true]);
@@ -1469,7 +1485,10 @@ mod tests {
             ],
             TableHeader {
                 bbox: (0.0, 100.0, 20.0, 110.0),
-                cells: vec![Some((0.0, 100.0, 10.0, 110.0)), Some((10.0, 100.0, 20.0, 110.0))],
+                cells: vec![
+                    Some((0.0, 100.0, 10.0, 110.0)),
+                    Some((10.0, 100.0, 20.0, 110.0)),
+                ],
                 names: vec![],
                 external: false,
             },
@@ -1500,7 +1519,10 @@ mod tests {
             &[(0.0, 100.0, 10.0, 110.0), (10.0, 100.0, 20.0, 110.0)],
             TableHeader {
                 bbox: (0.0, 100.0, 20.0, 110.0),
-                cells: vec![Some((0.0, 100.0, 10.0, 110.0)), Some((10.0, 100.0, 20.0, 110.0))],
+                cells: vec![
+                    Some((0.0, 100.0, 10.0, 110.0)),
+                    Some((10.0, 100.0, 20.0, 110.0)),
+                ],
                 names: vec![],
                 external: false,
             },
@@ -1531,7 +1553,10 @@ mod tests {
         let t = Table {
             rows: vec![
                 TableRow {
-                    cells: vec![Some((0.0, 100.0, 10.0, 110.0)), Some((10.0, 100.0, 20.0, 110.0))],
+                    cells: vec![
+                        Some((0.0, 100.0, 10.0, 110.0)),
+                        Some((10.0, 100.0, 20.0, 110.0)),
+                    ],
                     bbox: (0.0, 100.0, 20.0, 110.0),
                 },
                 TableRow {
@@ -1554,39 +1579,47 @@ mod tests {
     fn a_bold_top_row_over_a_plain_second_row_is_the_header() {
         let chars = vec![char_with('a', (1.0, 101.0, 4.0, 108.0), TEXT_FONT_BOLD, 0)];
         let page = FakePage::new();
-        assert!(!grid_table()
-            .get_header(&page, &chars, &[], 3.0)
-            .unwrap()
-            .external);
+        assert!(
+            !grid_table()
+                .get_header(&page, &chars, &[], 3.0)
+                .unwrap()
+                .external
+        );
     }
 
     #[test]
     fn a_different_background_makes_the_top_row_the_header() {
         let mut page = FakePage::new();
         page.bg_differs = true;
-        assert!(!grid_table()
-            .get_header(&page, &[], &[], 3.0)
-            .unwrap()
-            .external);
+        assert!(
+            !grid_table()
+                .get_header(&page, &[], &[], 3.0)
+                .unwrap()
+                .external
+        );
     }
 
     #[test]
     fn nothing_above_the_table_keeps_the_top_row() {
         let page = FakePage::new();
-        assert!(!grid_table()
-            .get_header(&page, &[], &[], 3.0)
-            .unwrap()
-            .external);
+        assert!(
+            !grid_table()
+                .get_header(&page, &[], &[], 3.0)
+                .unwrap()
+                .external
+        );
     }
 
     #[test]
     fn text_too_far_above_keeps_the_top_row() {
         let mut page = FakePage::new();
         page.spans = vec![span_at(35.0, 50.0, 0)];
-        assert!(!grid_table()
-            .get_header(&page, &[], &[], 3.0)
-            .unwrap()
-            .external);
+        assert!(
+            !grid_table()
+                .get_header(&page, &[], &[], 3.0)
+                .unwrap()
+                .external
+        );
     }
 
     #[test]
@@ -1594,10 +1627,12 @@ mod tests {
         let mut page = FakePage::new();
         page.spans = vec![span_at(80.0, 95.0, 0)];
         page.words = vec![word_at("Col", (0.0, 85.0, 15.0, 95.0))];
-        assert!(!grid_table()
-            .get_header(&page, &[], &[], 3.0)
-            .unwrap()
-            .external);
+        assert!(
+            !grid_table()
+                .get_header(&page, &[], &[], 3.0)
+                .unwrap()
+                .external
+        );
     }
 
     #[test]
@@ -1615,7 +1650,10 @@ mod tests {
         assert_eq!(hdr.bbox, (0.0, 85.0, 20.0, 100.0));
         assert_eq!(
             hdr.cells,
-            vec![Some((0.0, 85.0, 10.0, 100.0)), Some((10.0, 85.0, 20.0, 100.0))]
+            vec![
+                Some((0.0, 85.0, 10.0, 100.0)),
+                Some((10.0, 85.0, 20.0, 100.0))
+            ]
         );
         // Line breaks become spaces and doubled spaces are folded away.
         assert_eq!(hdr.names, vec!["Col A", "Col B"]);

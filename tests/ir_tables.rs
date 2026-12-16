@@ -69,14 +69,19 @@ fn a_table_is_detected_and_carries_its_cells() {
         "sin bloques Table: la detección no está cableada"
     );
     assert!(
-        tables.iter().all(|b| b.table.as_ref().map(|t| !t.rows.is_empty()) == Some(true)),
+        tables
+            .iter()
+            .all(|b| b.table.as_ref().map(|t| !t.rows.is_empty()) == Some(true)),
         "alguna tabla no trae filas"
     );
     assert!(
         tables.iter().any(|b| b
             .table
             .as_ref()
-            .map(|t| t.rows.iter().any(|r| r.iter().any(|c| !c.text.trim().is_empty())))
+            .map(|t| t
+                .rows
+                .iter()
+                .any(|r| r.iter().any(|c| !c.text.trim().is_empty())))
             .unwrap_or(false)),
         "ninguna celda trae texto"
     );
@@ -149,7 +154,10 @@ fn the_markdown_stage_renders_a_table_from_the_ir() {
     assert!(md.contains("---"), "falta el separador GFM");
     assert!(md.ends_with("\n\n"), "la salida no termina en dos saltos");
     assert!(
-        table.rows.iter().any(|r| r.iter().any(|c| !c.text.trim().is_empty())),
+        table
+            .rows
+            .iter()
+            .any(|r| r.iter().any(|c| !c.text.trim().is_empty())),
         "la tabla no traía texto"
     );
 }

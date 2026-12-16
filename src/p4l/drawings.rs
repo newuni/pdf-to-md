@@ -65,7 +65,12 @@ pub struct Drawing {
 
 /// `p["rect"]`: the union of every point of the path's items.
 fn items_bbox(items: &[Item]) -> Rect {
-    let mut acc = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
+    let mut acc = (
+        f64::INFINITY,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::NEG_INFINITY,
+    );
     for item in items {
         for (x, y) in item_points(item) {
             acc.0 = acc.0.min(x);
@@ -147,12 +152,8 @@ impl Collector {
     pub fn rect(&mut self, x: f64, y: f64, w: f64, h: f64, ctm: [f64; 6]) {
         let (x0, y0) = self.top((x, y), ctm);
         let (x1, y1) = self.top((x + w, y + h), ctm);
-        self.items.push(Item::Rect((
-            x0.min(x1),
-            y0.min(y1),
-            x0.max(x1),
-            y0.max(y1),
-        )));
+        self.items
+            .push(Item::Rect((x0.min(x1), y0.min(y1), x0.max(x1), y0.max(y1))));
         self.last = Some((x1, y1));
         self.line_count = 0;
         self.quad = None;
@@ -171,10 +172,7 @@ impl Collector {
     pub fn line(&mut self, p: (f64, f64), ctm: [f64; 6]) {
         let end = self.top(p, ctm);
         let start = self.last.unwrap_or(end);
-        self.items.push(Item::Line {
-            p0: start,
-            p1: end,
-        });
+        self.items.push(Item::Line { p0: start, p1: end });
         self.last = Some(end);
         self.line_count += 1;
         // `jm_checkquad` runs on the fourth consecutive line, but only a
@@ -208,7 +206,8 @@ impl Collector {
         if self.line_count == 3 {
             if let Some((item, n, end)) = check_rect(&self.items) {
                 let start = self.items.len() - n;
-                self.items.splice(start..self.items.len(), std::iter::once(item));
+                self.items
+                    .splice(start..self.items.len(), std::iter::once(item));
                 self.last = Some(end);
                 self.line_count = 0;
                 self.quad = None;
@@ -220,10 +219,7 @@ impl Collector {
         if self.have_move {
             if self.last != self.first {
                 if let (Some(from), Some(to)) = (self.last, self.first) {
-                    self.items.push(Item::Line {
-                        p0: from,
-                        p1: to,
-                    });
+                    self.items.push(Item::Line { p0: from, p1: to });
                 }
                 self.last = self.first;
             }
@@ -288,10 +284,7 @@ impl Collector {
         // `jm_append_merge`: a stroke of the very items a fill just reported
         // upgrades that fill into one `fs` path, instead of adding a second.
         if let Some(prev) = self.drawings.last_mut() {
-            if prev.kind == Kind::Fill
-                && kind == Kind::Stroke
-                && prev.items == drawing.items
-            {
+            if prev.kind == Kind::Fill && kind == Kind::Stroke && prev.items == drawing.items {
                 prev.kind = Kind::Both;
                 prev.color = drawing.color;
                 prev.width = drawing.width;
@@ -318,20 +311,10 @@ impl Collector {
 /// the first line runs `ll` to `lr` and the third runs `ul` to `ur`.
 fn check_rect(items: &[Item]) -> Option<(Item, usize, (f64, f64))> {
     let start = items.len().checked_sub(3)?;
-    let Item::Line {
-        p0: ll,
-        p1: lr,
-        ..
-    } = items[start]
-    else {
+    let Item::Line { p0: ll, p1: lr, .. } = items[start] else {
         return None;
     };
-    let Item::Line {
-        p0: ur,
-        p1: ul,
-        ..
-    } = items[start + 2]
-    else {
+    let Item::Line { p0: ur, p1: ul, .. } = items[start + 2] else {
         return None;
     };
     if ll.1 != lr.1 || ll.0 != ul.0 || ur.1 != ul.1 || ur.0 != lr.0 {
@@ -372,10 +355,26 @@ fn check_quad(items: &[Item]) -> Option<(Item, usize)> {
 ///
 /// Both rects are normalised first, so a path drawn right-to-left still counts.
 fn are_neighbors(r1: Rect, r2: Rect, delta_x: f64, delta_y: f64) -> bool {
-    let (a0, a1) = if r1.0 <= r1.2 { (r1.0, r1.2) } else { (r1.2, r1.0) };
-    let (b0, b1) = if r1.1 <= r1.3 { (r1.1, r1.3) } else { (r1.3, r1.1) };
-    let (c0, c1) = if r2.0 <= r2.2 { (r2.0, r2.2) } else { (r2.2, r2.0) };
-    let (d0, d1) = if r2.1 <= r2.3 { (r2.1, r2.3) } else { (r2.3, r2.1) };
+    let (a0, a1) = if r1.0 <= r1.2 {
+        (r1.0, r1.2)
+    } else {
+        (r1.2, r1.0)
+    };
+    let (b0, b1) = if r1.1 <= r1.3 {
+        (r1.1, r1.3)
+    } else {
+        (r1.3, r1.1)
+    };
+    let (c0, c1) = if r2.0 <= r2.2 {
+        (r2.0, r2.2)
+    } else {
+        (r2.2, r2.0)
+    };
+    let (d0, d1) = if r2.1 <= r2.3 {
+        (r2.1, r2.3)
+    } else {
+        (r2.3, r2.1)
+    };
     !(a1 < c0 - delta_x || a0 > c1 + delta_x || b1 < d0 - delta_y || b0 > d1 + delta_y)
 }
 
@@ -440,9 +439,15 @@ pub fn is_significant(box_: Rect, paths: &[Drawing]) -> bool {
         .map(|p| p.rect)
         .filter(|r| super::rect::contains(box_, *r) && *r != box_)
         .collect();
-    let mut widths: Vec<i32> = my_paths.iter().map(|r| py_round((r.2 - r.0).abs())).collect();
+    let mut widths: Vec<i32> = my_paths
+        .iter()
+        .map(|r| py_round((r.2 - r.0).abs()))
+        .collect();
     widths.push(py_round(w));
-    let mut heights: Vec<i32> = my_paths.iter().map(|r| py_round((r.3 - r.1).abs())).collect();
+    let mut heights: Vec<i32> = my_paths
+        .iter()
+        .map(|r| py_round((r.3 - r.1).abs()))
+        .collect();
     heights.push(py_round(h));
     widths.sort_unstable();
     widths.dedup();
@@ -585,7 +590,10 @@ mod tests {
     fn points_are_transformed_by_the_current_ctm() {
         let mut c = Collector::new(100.0);
         let gs = Fake {
-            ctm: concat([2.0, 0.0, 0.0, 3.0, 10.0, 20.0], [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]),
+            ctm: concat(
+                [2.0, 0.0, 0.0, 3.0, 10.0, 20.0],
+                [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+            ),
         };
         c.move_to((1.0, 1.0), gs.ctm);
         c.line((2.0, 0.0), gs.ctm);
@@ -650,15 +658,17 @@ mod tests {
         c.close();
         c.paint(Kind::Stroke, &gs);
         let d = c.drawings.last().expect("one path").clone();
-        assert_eq!(d.close_path, Some(false), "a subpath with a moveto is never closed");
+        assert_eq!(
+            d.close_path,
+            Some(false),
+            "a subpath with a moveto is never closed"
+        );
         assert_eq!(
             d.items,
-            vec![
-                Item::Line {
-                    p0: (0.0, 200.0),
-                    p1: (0.0, 200.0)
-                },
-            ],
+            vec![Item::Line {
+                p0: (0.0, 200.0),
+                p1: (0.0, 200.0)
+            },],
             "no segment is added twice"
         );
     }
@@ -672,7 +682,11 @@ mod tests {
         c.close();
         c.paint(Kind::Stroke, &gs);
         let d = c.drawings.last().expect("one path").clone();
-        assert_eq!(d.close_path, Some(true), "the path closes onto its first point");
+        assert_eq!(
+            d.close_path,
+            Some(true),
+            "the path closes onto its first point"
+        );
     }
 
     #[test]
@@ -708,7 +722,10 @@ mod tests {
         c.paint(Kind::Stroke, &gs);
         let d = c.drawings.last().expect("one path").clone();
         assert_eq!(
-            d.items.iter().filter(|i| matches!(i, Item::Line { .. })).count(),
+            d.items
+                .iter()
+                .filter(|i| matches!(i, Item::Line { .. }))
+                .count(),
             4,
             "the sides stay separate"
         );
@@ -833,10 +850,7 @@ mod tests {
         let out = cluster_drawings(&drawings, (0.0, 0.0, 500.0, 500.0), 3.0, 3.0, true);
         assert_eq!(
             out,
-            vec![
-                (0.0, 0.0, 20.0, 10.0),
-                (100.0, 100.0, 110.0, 110.0)
-            ],
+            vec![(0.0, 0.0, 20.0, 10.0), (100.0, 100.0, 110.0, 110.0)],
             "the two touching rects merge into one box"
         );
     }
@@ -852,10 +866,7 @@ mod tests {
 
     #[test]
     fn cluster_drawings_excludes_paths_outside_the_area() {
-        let drawings = vec![
-            art((0.0, 0.0, 10.0, 10.0)),
-            art((0.0, 0.0, 600.0, 600.0)),
-        ];
+        let drawings = vec![art((0.0, 0.0, 10.0, 10.0)), art((0.0, 0.0, 600.0, 600.0))];
         let out = cluster_drawings(&drawings, (0.0, 0.0, 500.0, 500.0), 3.0, 3.0, true);
         assert_eq!(out, vec![(0.0, 0.0, 10.0, 10.0)]);
     }

@@ -61,8 +61,16 @@ fn a_large_font_becomes_a_header_and_a_small_one_does_not() {
     let ir = extract(&pdf());
     let block = text_block(&ir);
 
-    let title = block.spans.iter().find(|s| s.text.contains("Titulo")).expect("el título");
-    let body = block.spans.iter().find(|s| s.text.contains("cuerpo")).expect("el cuerpo");
+    let title = block
+        .spans
+        .iter()
+        .find(|s| s.text.contains("Titulo"))
+        .expect("el título");
+    let body = block
+        .spans
+        .iter()
+        .find(|s| s.text.contains("cuerpo"))
+        .expect("el cuerpo");
 
     assert_eq!(title.header, Some(1), "24 pt debería ser encabezado");
     assert_eq!(body.header, None, "12 pt es texto de cuerpo");
@@ -79,7 +87,11 @@ fn a_bold_font_marks_the_span() {
         .iter()
         .find(|s| s.font.contains("Bold"))
         .expect("un span en Helvetica-Bold");
-    assert_ne!(bold.flags & TEXT_FONT_BOLD, 0, "el span en negrita no lo marca");
+    assert_ne!(
+        bold.flags & TEXT_FONT_BOLD,
+        0,
+        "el span en negrita no lo marca"
+    );
 }
 
 /// El `/Annots` con URI llega al `href` del trozo que cubre.
@@ -109,7 +121,10 @@ fn render_emits_headers_bold_links_and_bullets() {
 
     assert!(md.contains("# Titulo"), "falta el encabezado: {md}");
     assert!(md.contains("**"), "falta la negrita: {md}");
-    assert!(md.contains("](https://example.com/x)"), "falta el enlace: {md}");
+    assert!(
+        md.contains("](https://example.com/x)"),
+        "falta el enlace: {md}"
+    );
     assert!(md.contains("- vineta"), "falta la viñeta: {md}");
 }
 
@@ -118,7 +133,10 @@ fn render_emits_headers_bold_links_and_bullets() {
 fn a_text_only_pdf_has_no_image_blocks() {
     let ir = extract(&pdf());
     assert!(
-        ir.pages[0].blocks.iter().all(|b| b.kind != BlockKind::Image),
+        ir.pages[0]
+            .blocks
+            .iter()
+            .all(|b| b.kind != BlockKind::Image),
         "un PDF de texto puro no debería traer imágenes"
     );
     assert!(

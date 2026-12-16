@@ -6,9 +6,9 @@ mod cli;
 use pdf_to_md::{engine, md, util};
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{bail, Context, Result};
 use clap::Parser;
-use cli::{Args, Command, normalize_argv_for_subcommands};
+use cli::{normalize_argv_for_subcommands, Args, Command};
 
 fn main() {
     std::process::exit(run());
@@ -111,11 +111,7 @@ fn default_output_path(input_pdf: &Path) -> PathBuf {
 }
 
 /// Port of `_convert_one` (single-file path).
-fn convert_one(
-    opts: &ConvertOptions,
-    input_pdf: &Path,
-    output_md: &Path,
-) -> Result<()> {
+fn convert_one(opts: &ConvertOptions, input_pdf: &Path, output_md: &Path) -> Result<()> {
     if output_md.exists() && !opts.force {
         bail!("output exists: {}", output_md.display());
     }
@@ -170,19 +166,10 @@ fn emit_ir(input_pdf_str: &str) -> i32 {
     }
 }
 
-fn convert_single(
-    opts: &ConvertOptions,
-    input_pdf_str: &str,
-    output_md: &Option<String>,
-) -> i32 {
+fn convert_single(opts: &ConvertOptions, input_pdf_str: &str, output_md: &Option<String>) -> i32 {
     let input_pdf = match resolve_input_path(input_pdf_str) {
         Ok(p) => p,
-        Err(_) => {
-            return util::die(
-                &format!("input file '{input_pdf_str}' does not exist"),
-                2,
-            )
-        }
+        Err(_) => return util::die(&format!("input file '{input_pdf_str}' does not exist"), 2),
     };
     let output_md = match output_md {
         Some(o) => PathBuf::from(o),
@@ -192,10 +179,7 @@ fn convert_single(
     let res = convert_one(opts, &input_pdf, &output_md);
     match res {
         Ok(()) => {
-            println!(
-                "Converted '{input_pdf_str}' -> '{}'",
-                output_md.display()
-            );
+            println!("Converted '{input_pdf_str}' -> '{}'", output_md.display());
             0
         }
         Err(e) => util::die(&e.to_string(), 2),
@@ -217,7 +201,10 @@ fn run_batch(opts: &ConvertOptions, batch: &BatchOptions) -> i32 {
             Path::new("input").join(s)
         };
         if inp.is_file() {
-            if inp.extension().is_some_and(|x| x.eq_ignore_ascii_case("pdf")) {
+            if inp
+                .extension()
+                .is_some_and(|x| x.eq_ignore_ascii_case("pdf"))
+            {
                 let out_name = format!("{}.md", stem_of(&inp));
                 work_items.push((inp, output_dir.join(out_name)));
             } else {
@@ -265,12 +252,7 @@ fn run_batch(opts: &ConvertOptions, batch: &BatchOptions) -> i32 {
             if batch.skip_up_to_date {
                 let ok = mtime(out).zip(mtime(pdf)).map(|(o, p)| o >= p);
                 if ok == Some(true) {
-                    results.push((
-                        "skipped",
-                        pdf.clone(),
-                        out.clone(),
-                        "up-to-date".into(),
-                    ));
+                    results.push(("skipped", pdf.clone(), out.clone(), "up-to-date".into()));
                     continue;
                 }
             }
@@ -304,8 +286,7 @@ fn run_batch(opts: &ConvertOptions, batch: &BatchOptions) -> i32 {
     // El contador arranca en 0: `fetch_add` devuelve el valor *anterior*, así
     // que inicializarlo en `planned.len()` haría que el primer hilo viera
     // inmediatamente un índice fuera de rango y no convertiera nada.
-    let queue =
-        std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let queue = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let planned = std::sync::Arc::new(planned);
     let results = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let opts = std::sync::Arc::new(opts.clone());
@@ -338,11 +319,7 @@ fn run_batch(opts: &ConvertOptions, batch: &BatchOptions) -> i32 {
                 } else {
                     format!(" ({msg})")
                 };
-                println!(
-                    "{status}\t{}\t->\t{}{extra}",
-                    pdf.display(),
-                    out.display()
-                );
+                println!("{status}\t{}\t->\t{}{extra}", pdf.display(), out.display());
             }
         }));
     }
@@ -354,17 +331,11 @@ fn run_batch(opts: &ConvertOptions, batch: &BatchOptions) -> i32 {
     let converted = results.iter().filter(|r| r.0 == "converted").count();
     let failed = results.iter().filter(|r| r.0 == "failed").count();
     let skipped = results.iter().filter(|r| r.0 == "skipped").count();
-    println!(
-        "Batch complete: converted={converted} skipped={skipped} failed={failed}"
-    );
+    println!("Batch complete: converted={converted} skipped={skipped} failed={failed}");
     if failed > 0 {
         for (status, pdf, out, msg) in &results {
             if *status == "failed" {
-                eprintln!(
-                    "failed\t{}\t->\t{}\t({msg})",
-                    pdf.display(),
-                    out.display()
-                );
+                eprintln!("failed\t{}\t->\t{}\t({msg})", pdf.display(), out.display());
             }
         }
         return 1;
@@ -373,7 +344,10 @@ fn run_batch(opts: &ConvertOptions, batch: &BatchOptions) -> i32 {
 }
 
 fn stem_of(p: &Path) -> String {
-    p.file_stem().unwrap_or_default().to_string_lossy().to_string()
+    p.file_stem()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .to_string()
 }
 
 fn mtime(p: &Path) -> Option<std::time::SystemTime> {
@@ -430,7 +404,11 @@ fn walk_dir(
         }
         let rel = p.strip_prefix(base).unwrap_or(&p);
         let rel_posix = rel.to_string_lossy().to_lowercase();
-        let name = p.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
+        let name = p
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_lowercase();
         if match_full {
             if !fnmatch(&glob_l, &rel_posix) {
                 continue;
@@ -472,8 +450,7 @@ fn matches_at(pat: &[char], p: usize, txt: &[char], t: usize) -> bool {
         return t == txt.len();
     }
     match pat[p] {
-        '*' => (t..=txt.len())
-            .any(|skip| matches_at(pat, p + 1, txt, skip)),
+        '*' => (t..=txt.len()).any(|skip| matches_at(pat, p + 1, txt, skip)),
         '?' => t < txt.len() && matches_at(pat, p + 1, txt, t + 1),
         c => t < txt.len() && txt[t] == c && matches_at(pat, p + 1, txt, t + 1),
     }

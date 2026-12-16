@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use std::collections::HashSet;
 use std::path::Path;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{bail, Context, Result};
 use lopdf::content::Operation;
 use lopdf::{Dictionary, Document, Object, ObjectId};
 
@@ -117,11 +117,7 @@ fn dict_of<'d>(doc: &'d Document, o: &'d Object) -> Option<&'d Dictionary> {
 }
 
 /// `/Resources <key>` entries of a dictionary: `(name, object id)`.
-fn resource_names(
-    doc: &Document,
-    dict: &Dictionary,
-    key: &[u8],
-) -> Vec<(String, ObjectId)> {
+fn resource_names(doc: &Document, dict: &Dictionary, key: &[u8]) -> Vec<(String, ObjectId)> {
     let Some(res) = dict.get(b"Resources").ok().and_then(|r| dict_of(doc, r)) else {
         return Vec::new();
     };
@@ -179,11 +175,7 @@ pub fn page_operations(doc: &Document, page: &Dictionary) -> Result<Vec<Operatio
 }
 
 /// Decode one stream object into operations.
-pub fn push_stream_ops(
-    doc: &Document,
-    id: ObjectId,
-    ops: &mut Vec<Operation>,
-) -> Result<()> {
+pub fn push_stream_ops(doc: &Document, id: ObjectId, ops: &mut Vec<Operation>) -> Result<()> {
     let obj = doc.get_object(id).context("content stream object")?;
     let stream = obj.as_stream().context("content stream")?;
     let raw = stream
@@ -210,7 +202,11 @@ fn is_ws(b: u8) -> bool {
 }
 
 fn is_delim(b: u8) -> bool {
-    is_ws(b) || matches!(b, b'{' | b'}' | b'(' | b')' | b'<' | b'>' | b'[' | b']' | b'%' | b'/')
+    is_ws(b)
+        || matches!(
+            b,
+            b'{' | b'}' | b'(' | b')' | b'<' | b'>' | b'[' | b']' | b'%' | b'/'
+        )
 }
 
 /// Classify a raw token: numbers first, then names, strings, delimiters and
@@ -220,21 +216,21 @@ fn classify(raw: &[u8]) -> Token {
     if raw.starts_with(b"/") {
         return Token::Name(String::from_utf8_lossy(&raw[1..]).to_string());
     }
-        if matches!(raw, b"[" | b"]" | b"<<" | b">>" | b"{" | b"}" | b"<" | b">") {
-            let first = &raw[..1];
-            let static_slice: &'static [u8] = match first {
-                b"[" => b"[",
-                b"]" => b"]",
-                b"<<" => b"<<",
-                b">>" => b">>",
-                b"{" => b"{",
-                b"}" => b"}",
-                b"<" => b"<",
-                b">" => b">",
-                _ => b"",
-            };
-            return Token::Delim(static_slice);
-        }
+    if matches!(raw, b"[" | b"]" | b"<<" | b">>" | b"{" | b"}" | b"<" | b">") {
+        let first = &raw[..1];
+        let static_slice: &'static [u8] = match first {
+            b"[" => b"[",
+            b"]" => b"]",
+            b"<<" => b"<<",
+            b">>" => b">>",
+            b"{" => b"{",
+            b"}" => b"}",
+            b"<" => b"<",
+            b">" => b">",
+            _ => b"",
+        };
+        return Token::Delim(static_slice);
+    }
     if let Some(rest) = raw.strip_prefix(b"(") {
         return Token::String(unescape_literal(rest));
     }
@@ -453,10 +449,7 @@ pub fn tokenize_content(raw: &[u8]) -> Vec<Operation> {
         match t {
             Token::Number(n) => operands.push(Object::Real(n)),
             Token::Name(name) => operands.push(Object::Name(name.into_bytes())),
-            Token::String(s) => operands.push(Object::String(
-                s,
-                lopdf::StringFormat::Literal,
-            )),
+            Token::String(s) => operands.push(Object::String(s, lopdf::StringFormat::Literal)),
             Token::Delim(b"<<") => {
                 // An inline dictionary becomes one operand.
                 let mut dict = Dictionary::new();
@@ -471,10 +464,7 @@ pub fn tokenize_content(raw: &[u8]) -> Vec<Operation> {
                         }
                         Token::String(s) => {
                             if let Some(k) = key.take() {
-                                dict.set(
-                                    k,
-                                    Object::String(s, lopdf::StringFormat::Literal),
-                                );
+                                dict.set(k, Object::String(s, lopdf::StringFormat::Literal));
                             }
                         }
                         Token::Delim(b">>") => break,
@@ -536,7 +526,10 @@ pub fn image_placements(
                 let key = String::from_utf8_lossy(name).to_string();
                 let Some(xref) = by_name.get(&key).copied() else {
                     if std::env::var_os("PDF_TO_MD_OCR_DEBUG").is_some() {
-                        eprintln!("  Do {key} not in resources {:?}", by_name.keys().collect::<Vec<_>>());
+                        eprintln!(
+                            "  Do {key} not in resources {:?}",
+                            by_name.keys().collect::<Vec<_>>()
+                        );
                     }
                     continue;
                 };
@@ -711,7 +704,10 @@ pub fn raw_image(doc: &Document, xref: ObjectId) -> Result<RawImage> {
     let filters = stream.filters().unwrap_or_default();
     let is_fax = |f: &[u8]| matches!(f, b"CCITTFaxDecode" | b"CCF");
     let fax_at = filters.iter().position(|f| is_fax(f));
-    if filters.iter().any(|f| matches!(*f, b"JBIG2Decode" | b"JBIG2")) {
+    if filters
+        .iter()
+        .any(|f| matches!(*f, b"JBIG2Decode" | b"JBIG2"))
+    {
         bail!("unsupported filter: JBIG2Decode");
     }
 
@@ -796,18 +792,17 @@ fn decode_ccitt(
     input: &[u8],
 ) -> Result<Vec<u8>> {
     let parms = dict.get(b"DecodeParms").ok().and_then(|p| {
-        p.as_dict()
-            .map(ToOwned::to_owned)
-            .ok()
-            .or_else(|| {
-                p.as_array()
-                    .ok()
-                    .and_then(|a| a.first().and_then(|o| o.as_dict().ok().map(ToOwned::to_owned)))
+        p.as_dict().map(ToOwned::to_owned).ok().or_else(|| {
+            p.as_array().ok().and_then(|a| {
+                a.first()
+                    .and_then(|o| o.as_dict().ok().map(ToOwned::to_owned))
             })
+        })
     });
     let parm = parms.as_ref();
     let get = |key: &str| {
-        parm.and_then(|d| d.get(key.as_bytes()).ok()).and_then(as_f64)
+        parm.and_then(|d| d.get(key.as_bytes()).ok())
+            .and_then(as_f64)
     };
 
     // `/BlackIs1` es un booleano, no un número.
@@ -882,10 +877,7 @@ fn decode_ccitt(
     Ok(out)
 }
 
-fn color_space(
-    doc: &Document,
-    cs: &Object,
-) -> Result<(usize, bool, bool, Option<Vec<u8>>)> {
+fn color_space(doc: &Document, cs: &Object) -> Result<(usize, bool, bool, Option<Vec<u8>>)> {
     let resolved = resolve(doc, cs).context("colour space")?;
     match resolved {
         Object::Name(n) if n == b"DeviceGray" => Ok((1, true, false, None)),
@@ -926,7 +918,10 @@ fn indexed_color_space(
     Ok((1, false, false, pal))
 }
 
-fn icc_based_color_space(doc: &Document, arr: &[Object]) -> Result<(usize, bool, bool, Option<Vec<u8>>)> {
+fn icc_based_color_space(
+    doc: &Document,
+    arr: &[Object],
+) -> Result<(usize, bool, bool, Option<Vec<u8>>)> {
     let alt = arr.get(1).and_then(|o| match o {
         Object::Reference(id) => Some(*id),
         _ => None,
@@ -959,7 +954,6 @@ pub fn save_png(path: &Path, rgb: &[u8], width: usize, height: usize) -> Result<
     Ok(())
 }
 
-
 /// El OCR de una imagen, con la marca de duplicado (REQ-EXT-9).
 pub struct ImageOcr {
     pub text: String,
@@ -985,13 +979,8 @@ pub fn recognize_image(
         return Ok(None);
     };
 
-    let ocr = crate::ocrs::recognize_rich(
-        engine,
-        &rgb,
-        img.width as u32,
-        img.height as u32,
-    )
-    .context("OCR de la imagen")?;
+    let ocr = crate::ocrs::recognize_rich(engine, &rgb, img.width as u32, img.height as u32)
+        .context("OCR de la imagen")?;
 
     if cleanup::alnum_count(&ocr.text) < min_chars {
         return Ok(None);
@@ -1019,9 +1008,17 @@ mod tests {
     fn an_escaped_paren_does_not_end_a_literal_string() {
         // `(a\()` is the string `a(`, so the `Tj` after it is still an operator.
         let ops = tokenize_content(b"(a\\() 12 Tj");
-        assert_eq!(ops.len(), 1, "one operator: {:?}", ops.iter().map(|o| &o.operator).collect::<Vec<_>>());
+        assert_eq!(
+            ops.len(),
+            1,
+            "one operator: {:?}",
+            ops.iter().map(|o| &o.operator).collect::<Vec<_>>()
+        );
         assert_eq!(ops[0].operator, "Tj");
-        assert_eq!(ops[0].operands[0], Object::String(b"a(".to_vec(), lopdf::StringFormat::Literal));
+        assert_eq!(
+            ops[0].operands[0],
+            Object::String(b"a(".to_vec(), lopdf::StringFormat::Literal)
+        );
     }
 
     /// A `TJ` array is flattened: `[` and `]` are delimiters, the strings and
@@ -1029,7 +1026,12 @@ mod tests {
     #[test]
     fn a_tj_array_is_flattened_into_operands() {
         let ops = tokenize_content(b"[(BL)7(UE P)]TJ");
-        assert_eq!(ops.len(), 1, "one operator: {:?}", ops.iter().map(|o| &o.operator).collect::<Vec<_>>());
+        assert_eq!(
+            ops.len(),
+            1,
+            "one operator: {:?}",
+            ops.iter().map(|o| &o.operator).collect::<Vec<_>>()
+        );
         assert_eq!(ops[0].operator, "TJ");
         assert_eq!(ops[0].operands.len(), 3);
     }
@@ -1073,12 +1075,30 @@ mod tests {
 
     #[test]
     fn keep_placement_applies_python_thresholds() {
-        let big = Placement { xref: (1, 1), x0: 0.0, y0: 0.0, x1: 200.0, y1: 200.0 };
-        let tiny = Placement { xref: (1, 1), x0: 0.0, y0: 0.0, x1: 10.0, y1: 10.0 };
+        let big = Placement {
+            xref: (1, 1),
+            x0: 0.0,
+            y0: 0.0,
+            x1: 200.0,
+            y1: 200.0,
+        };
+        let tiny = Placement {
+            xref: (1, 1),
+            x0: 0.0,
+            y0: 0.0,
+            x1: 10.0,
+            y1: 10.0,
+        };
         assert!(keep_placement(&big, 400.0 * 400.0));
         assert!(!keep_placement(&tiny, 400.0 * 400.0));
         // 40x40 = 1600 against 0.02 * 100000 = 2000: below the 2% floor.
-        let small = Placement { xref: (1, 1), x0: 0.0, y0: 0.0, x1: 40.0, y1: 40.0 };
+        let small = Placement {
+            xref: (1, 1),
+            x0: 0.0,
+            y0: 0.0,
+            x1: 40.0,
+            y1: 40.0,
+        };
         assert!(!keep_placement(&small, 100.0 * 100.0));
     }
 
@@ -1107,10 +1127,7 @@ mod tests {
             gray: false,
             cmyk: false,
         };
-        assert_eq!(
-            img.to_rgb().unwrap(),
-            vec![255, 0, 0, 0, 255, 0]
-        );
+        assert_eq!(img.to_rgb().unwrap(), vec![255, 0, 0, 0, 255, 0]);
     }
 
     #[test]

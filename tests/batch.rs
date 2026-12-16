@@ -61,7 +61,7 @@ fn batch(workers: usize) -> (usize, PathBuf) {
     let stdout = String::from_utf8_lossy(&run.stdout).to_string();
 
     let converted = stdout
-        .split("converted=" )
+        .split("converted=")
         .nth(1)
         .and_then(|s| s.split(' ').next().unwrap_or("0").parse().ok())
         .unwrap_or(0);

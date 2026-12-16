@@ -165,8 +165,8 @@ impl Stext {
         // MuPDF also requires a real glyph here; this port never computes
         // gids, so every character qualifies.
         if let Some((bi, li, ci)) = self.find_fake_bold(c, p, size, font) {
-            let prev_bold = ci > 0
-                && self.blocks[bi].lines[li].chars[ci - 1].char_flags & FZ_STEXT_BOLD != 0;
+            let prev_bold =
+                ci > 0 && self.blocks[bi].lines[li].chars[ci - 1].char_flags & FZ_STEXT_BOLD != 0;
             let next_bold = ci + 1 < self.blocks[bi].lines[li].chars.len()
                 && self.blocks[bi].lines[li].chars[ci + 1].char_flags & FZ_STEXT_BOLD != 0;
             let fill_to_stroke = {
@@ -196,8 +196,18 @@ impl Stext {
         if filler && on_line {
             let (px, py) = self.pen;
             self.push_char(
-                c, &(px, py), &(px, py), trm, size, font, flags, char_flags, color,
-                ascender, descender, 0,
+                c,
+                &(px, py),
+                &(px, py),
+                trm,
+                size,
+                font,
+                flags,
+                char_flags,
+                color,
+                ascender,
+                descender,
+                0,
             );
             self.lastchar = c;
             self.lastbidi = bidi;
@@ -224,9 +234,7 @@ impl Stext {
                         let logical = (p.0 - self.lag_pen.0, p.1 - self.lag_pen.1);
                         let logical_spacing =
                             (ndir.0 * logical.0 + ndir.1 * logical.1) / size + adv;
-                        if logical_spacing.abs() < SPACE_DIST
-                            || spacing.abs() < SPACE_DIST
-                        {
+                        if logical_spacing.abs() < SPACE_DIST || spacing.abs() < SPACE_DIST {
                             new_line = false;
                         } else if logical_spacing < 0.0 && logical_spacing > -SPACE_MAX_DIST {
                             if wmode == 0 && may_add_space(self.lastchar) {
@@ -258,8 +266,7 @@ impl Stext {
                 } else if base_offset.abs() <= PARAGRAPH_DIST {
                     if wmode == 0 {
                         let delta_start = (p.0 - self.start.0, p.1 - self.start.1);
-                        let delta_start =
-                            (ndir.0 * delta_start.0 + ndir.1 * delta_start.1) / size;
+                        let delta_start = (ndir.0 * delta_start.0 + ndir.1 * delta_start.1) / size;
                         if delta_start > 0.5 && !self.maybe_bullet {
                             new_para = true;
                         }
@@ -292,12 +299,26 @@ impl Stext {
                 bidi,
             });
             self.start = p;
-            self.maybe_bullet = if c == '\u{0}' { true } else { plausible_bullet(c) };
+            self.maybe_bullet = if c == '\u{0}' {
+                true
+            } else {
+                plausible_bullet(c)
+            };
         }
 
         if c != ' ' && add_space > 0 {
             self.push_char(
-                ' ', &p, &p, trm, size, font, flags, char_flags, color, ascender, descender,
+                ' ',
+                &p,
+                &p,
+                trm,
+                size,
+                font,
+                flags,
+                char_flags,
+                color,
+                ascender,
+                descender,
                 FZ_STEXT_SYNTHETIC | ((add_space > 1) as u32 * FZ_STEXT_SYNTHETIC_LARGE),
             );
         }
@@ -329,14 +350,8 @@ impl Stext {
         synthetic: u32,
     ) {
         let vertical = self.wmode_vertical();
-        let a = transform_vector(
-            (0.0, if vertical { 0.0 } else { ascender as f64 }),
-            trm,
-        );
-        let d = transform_vector(
-            (0.0, if vertical { 0.0 } else { descender as f64 }),
-            trm,
-        );
+        let a = transform_vector((0.0, if vertical { 0.0 } else { ascender as f64 }), trm);
+        let d = transform_vector((0.0, if vertical { 0.0 } else { descender as f64 }), trm);
         let ch = Char {
             c,
             origin: (p.0, p.1),
@@ -406,8 +421,7 @@ impl Stext {
 fn plausible_bullet(c: char) -> bool {
     matches!(
         c,
-        '*'
-            | '\u{00b7}'
+        '*' | '\u{00b7}'
             | '\u{2022}'
             | '\u{2023}'
             | '\u{2043}'
@@ -529,13 +543,19 @@ mod tests {
     fn geometry_is_single_precision() {
         // MuPDF stores every coordinate as a 32-bit float, so a number the
         // stream spells `123.485` reaches us as its nearest `f32`.
-        assert_eq!(transform_point((123.485, 0.0), IDENTITY64).0, 123.48500061035156);
+        assert_eq!(
+            transform_point((123.485, 0.0), IDENTITY64).0,
+            123.48500061035156
+        );
     }
 
     #[test]
     fn concat_applies_the_second_matrix_first() {
         // Scale by 2, then translate by (3, 4).
-        let m = concat([2.0, 0.0, 0.0, 2.0, 0.0, 0.0], [1.0, 0.0, 0.0, 1.0, 3.0, 4.0]);
+        let m = concat(
+            [2.0, 0.0, 0.0, 2.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0, 1.0, 3.0, 4.0],
+        );
         assert_eq!(m, [2.0, 0.0, 0.0, 2.0, 3.0, 4.0]);
     }
 

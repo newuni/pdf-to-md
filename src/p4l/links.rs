@@ -71,10 +71,7 @@ pub fn uri_at(links: &[Link], bbox: Rect) -> Option<String> {
             // pymupdf mira si el enlace cae dentro del trozo.
             let hot = link.from;
             let middle = ((hot.0 + hot.2) / 2.0, (hot.1 + hot.3) / 2.0);
-            x0 <= middle.0
-                && middle.0 <= x1
-                && y0 <= middle.1
-                && middle.1 <= y1
+            x0 <= middle.0 && middle.0 <= x1 && y0 <= middle.1 && middle.1 <= y1
         })
         .map(|link| link.uri.clone())
 }
@@ -115,8 +112,6 @@ fn number(o: &Object) -> Option<f64> {
     }
 }
 
-
-
 fn resolve<'d>(doc: &'d Document, o: &'d Object) -> Option<&'d Object> {
     match o {
         Object::Reference(id) => doc.get_object(*id).ok(),
@@ -153,12 +148,15 @@ mod tests {
     fn annot(uri: Object) -> Object {
         let mut dict = Dictionary::new();
         dict.set(b"Subtype", Object::Name(b"Link".to_vec()));
-        dict.set(b"Rect", Object::Array(vec![
-            Object::Integer(10),
-            Object::Integer(20),
-            Object::Integer(110),
-            Object::Integer(40),
-        ]));
+        dict.set(
+            b"Rect",
+            Object::Array(vec![
+                Object::Integer(10),
+                Object::Integer(20),
+                Object::Integer(110),
+                Object::Integer(40),
+            ]),
+        );
         dict.set(b"URI", uri);
         Object::Dictionary(dict)
     }
@@ -186,12 +184,15 @@ mod tests {
         );
         let mut dict = Dictionary::new();
         dict.set(b"A", Object::Dictionary(action));
-        dict.set(b"Rect", Object::Array(vec![
-            Object::Integer(0),
-            Object::Integer(0),
-            Object::Integer(1),
-            Object::Integer(1),
-        ]));
+        dict.set(
+            b"Rect",
+            Object::Array(vec![
+                Object::Integer(0),
+                Object::Integer(0),
+                Object::Integer(1),
+                Object::Integer(1),
+            ]),
+        );
         let (doc, page) = page_with(vec![Object::Dictionary(dict)]);
         let links = page_links(&doc, &page, 100.0);
         assert_eq!(links[0].uri, "mailto:a@b.c");
@@ -201,12 +202,15 @@ mod tests {
     fn an_annotation_without_a_uri_is_not_a_link() {
         let mut dict = Dictionary::new();
         dict.set(b"Subtype", Object::Name(b"Text".to_vec()));
-        dict.set(b"Rect", Object::Array(vec![
-            Object::Integer(0),
-            Object::Integer(0),
-            Object::Integer(1),
-            Object::Integer(1),
-        ]));
+        dict.set(
+            b"Rect",
+            Object::Array(vec![
+                Object::Integer(0),
+                Object::Integer(0),
+                Object::Integer(1),
+                Object::Integer(1),
+            ]),
+        );
         let (doc, page) = page_with(vec![Object::Dictionary(dict)]);
         assert!(page_links(&doc, &page, 100.0).is_empty());
         // The rag path still keeps its rectangle to keep paths out of the way.

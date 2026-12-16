@@ -7,7 +7,7 @@
 //! path always passes its own paths and textpage, so the `footer_margin` and
 //! `header_margin` arguments only feed defaults that never apply here.
 
-use crate::p4l::rect::{Rect, are_disjoint, contains, intersect, is_empty, join};
+use crate::p4l::rect::{are_disjoint, contains, intersect, is_empty, join, Rect};
 use crate::p4l::text::{Block, Line};
 use crate::p4l::utils::is_white;
 
@@ -58,12 +58,7 @@ fn intersects_bboxes(bb: Rect, bboxes: &[Rect]) -> bool {
 
 /// `can_extend`: may `temp` grow by `bb` without hitting anything in
 /// `bboxlist` or `vert_bboxes`?
-fn can_extend(
-    temp: Rect,
-    bb: Rect,
-    bboxlist: &[Option<Rect>],
-    vert_bboxes: &[Rect],
-) -> bool {
+fn can_extend(temp: Rect, bb: Rect, bboxlist: &[Option<Rect>], vert_bboxes: &[Rect]) -> bool {
     let touches = intersects_bboxes(temp, vert_bboxes);
     bboxlist.iter().all(|b| {
         touches
@@ -76,9 +71,7 @@ fn can_extend(
 
 /// Sort `nblocks[from..to]` by left coordinate, as `clean_nblocks` does.
 fn sort_by_x0(nblocks: &mut [Rect], from: usize, to: usize) {
-    nblocks[from..to].sort_by(|a, b| {
-        a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal)
-    });
+    nblocks[from..to].sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
 }
 
 /// `clean_nblocks`: drop duplicates, then sort near-bottom segments by x.
@@ -96,11 +89,7 @@ fn clean_nblocks(nblocks: &mut Vec<Rect>) {
         }
         let idx = i.min(nblocks.len() - 1);
         let bb1 = nblocks[idx];
-        let prev = if idx == 0 {
-            nblocks.len() - 1
-        } else {
-            idx - 1
-        };
+        let prev = if idx == 0 { nblocks.len() - 1 } else { idx - 1 };
         if nblocks[prev] == bb1 {
             nblocks.remove(idx);
         }
@@ -156,9 +145,8 @@ fn join_rects_phase2(bboxes: &[Rect]) -> Vec<Rect> {
     let mut new_rects = vec![prects[0]];
     for r in prects.iter().skip(1) {
         let r0 = new_rects.last_mut().unwrap();
-        let joins = (r.0 - r0.0).abs() <= 3.0
-            && (r.2 - r0.2).abs() <= 3.0
-            && (r0.3 - r.1).abs() <= 10.0;
+        let joins =
+            (r.0 - r0.0).abs() <= 3.0 && (r.2 - r0.2).abs() <= 3.0 && (r0.3 - r.1).abs() <= 10.0;
         if joins {
             *r0 = join(&[*r0, *r]).unwrap();
             continue;
@@ -233,19 +221,16 @@ fn join_rects_phase3(bboxes: &[Rect], path_rects: &[Rect]) -> Vec<Rect> {
             })
             .copied()
             .collect();
-        let key = match left_rects.iter().max_by(|a, b| {
-            a.2.partial_cmp(&b.2).unwrap_or(std::cmp::Ordering::Equal)
-        }) {
+        let key = match left_rects
+            .iter()
+            .max_by(|a, b| a.2.partial_cmp(&b.2).unwrap_or(std::cmp::Ordering::Equal))
+        {
             Some(last) => (last.1, box_.0),
             None => (box_.1, box_.0),
         };
         sort_rects.push((*box_, key));
     }
-    sort_rects.sort_by(|a, b| {
-        a.1
-            .partial_cmp(&b.1)
-            .unwrap_or(std::cmp::Ordering::Equal)
-    });
+    sort_rects.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
     sort_rects.iter().map(|(r, _)| *r).collect()
 }
 
@@ -384,7 +369,12 @@ pub fn column_boxes(page: &Page) -> Vec<Rect> {
 
 /// The bbox of one MuPDF block.
 pub fn block_bbox(b: &Block) -> Rect {
-    let mut out = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
+    let mut out = (
+        f64::INFINITY,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::NEG_INFINITY,
+    );
     for line in &b.lines {
         let lbbox = line_bbox(line);
         out.0 = out.0.min(lbbox.0);
@@ -397,7 +387,12 @@ pub fn block_bbox(b: &Block) -> Rect {
 
 /// The bbox of one MuPDF line.
 pub fn line_bbox(line: &Line) -> Rect {
-    let mut out = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
+    let mut out = (
+        f64::INFINITY,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::NEG_INFINITY,
+    );
     for c in &line.chars {
         out.0 = out.0.min(c.bbox.0);
         out.1 = out.1.min(c.bbox.1);

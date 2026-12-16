@@ -6,11 +6,18 @@ fn main() {
     let lang = std::env::args().nth(2).unwrap_or("eng".to_string());
     let doc = lopdf::Document::load(&path).expect("load");
     for (pageno, (_, page_id)) in doc.get_pages().iter().enumerate() {
-        let page = doc.get_object(*page_id).expect("page").as_dict().expect("dict");
+        let page = doc
+            .get_object(*page_id)
+            .expect("page")
+            .as_dict()
+            .expect("dict");
         let area = extract::page_area(page);
         let height = extract::page_height(page);
         let placements = extract::image_placements(&doc, page, height).expect("placements");
-        println!("page {pageno}: area={area:.0} height={height:.0} placements={}", placements.len());
+        println!(
+            "page {pageno}: area={area:.0} height={height:.0} placements={}",
+            placements.len()
+        );
         if pageno == 0 {
             dump_xobjects(&doc, page);
         }
@@ -26,7 +33,13 @@ fn main() {
             match extract::raw_image(&doc, p.xref) {
                 Ok(img) => {
                     let rgb = img.to_rgb();
-                    println!("    {}x{} ch={} rgb={}", img.width, img.height, img.channels, rgb.is_some());
+                    println!(
+                        "    {}x{} ch={} rgb={}",
+                        img.width,
+                        img.height,
+                        img.channels,
+                        rgb.is_some()
+                    );
                 }
                 Err(e) => println!("    err {e}"),
             }
@@ -63,4 +76,3 @@ fn dump_xobjects(doc: &lopdf::Document, page: &lopdf::Dictionary) {
         println!("  xobj {name:?} -> {id:?} subtype={subtype:?}");
     }
 }
-

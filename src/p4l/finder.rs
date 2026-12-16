@@ -6,8 +6,8 @@
 //! explicit-line, text-based and layout branches are not carried here.
 
 use super::drawings::{Drawing, Item, Kind};
-use super::edges::{Edge, ObjectType, Orientation, filter_edges, merge_edges};
-use super::rect::{Rect, join};
+use super::edges::{filter_edges, merge_edges, Edge, ObjectType, Orientation};
+use super::rect::{join, Rect};
 use super::table::CharInfo;
 
 /// The tolerances the rag path runs with: every one of them is 3.
@@ -55,9 +55,9 @@ fn is_batched_rule(rect: Rect, min_length: f64) -> bool {
 
 /// `chars_in_rect`: does any character lie wholly inside `rect`?
 fn chars_in_rect(chars: &[CharInfo], rect: Rect) -> bool {
-    chars.iter().any(|c| {
-        rect.0 <= c.x0 && c.x1 <= rect.2 && rect.1 <= c.top && rect.3 >= c.bottom
-    })
+    chars
+        .iter()
+        .any(|c| rect.0 <= c.x0 && c.x1 <= rect.2 && rect.1 <= c.top && rect.3 >= c.bottom)
 }
 
 /// `are_neighbors` of `make_edges`: the two rects come within the snap
@@ -244,23 +244,13 @@ pub fn make_edges(
             if let (Some(Item::Line { p1, .. }), Some(Item::Line { p0: q0, .. })) =
                 (items.last(), items.first())
             {
-                items.push(Item::Line {
-                    p0: *p1,
-                    p1: *q0,
-                });
+                items.push(Item::Line { p0: *p1, p1: *q0 });
             }
         }
         for item in &items {
             match item {
                 Item::Line { p0, p1 } => {
-                    if let Some(e) = make_line(
-                        *p0,
-                        *p1,
-                        clip,
-                        page_height,
-                        doctop_basis,
-                        s,
-                    ) {
+                    if let Some(e) = make_line(*p0, *p1, clip, page_height, doctop_basis, s) {
                         edges.push(e);
                     }
                 }
@@ -275,14 +265,7 @@ pub fn make_edges(
                             let y = ((rect.3 + rect.1) / 2.0).abs();
                             ((rect.0, y), (rect.2, y))
                         };
-                        if let Some(e) = make_line(
-                            p1,
-                            p2,
-                            clip,
-                            page_height,
-                            doctop_basis,
-                            s,
-                        ) {
+                        if let Some(e) = make_line(p1, p2, clip, page_height, doctop_basis, s) {
                             edges.push(e);
                         }
                         continue;
@@ -292,14 +275,7 @@ pub fn make_edges(
                     let bl = (rect.0, rect.3);
                     let br = (rect.2, rect.3);
                     for (a, b) in [(tl, bl), (bl, br), (br, tr), (tr, tl)] {
-                        if let Some(e) = make_line(
-                            a,
-                            b,
-                            clip,
-                            page_height,
-                            doctop_basis,
-                            s,
-                        ) {
+                        if let Some(e) = make_line(a, b, clip, page_height, doctop_basis, s) {
                             edges.push(e);
                         }
                     }
@@ -335,13 +311,7 @@ pub fn get_edges(edges: &[Edge], s: &Settings) -> Vec<Edge> {
     let h = filter_edges(edges, Some(Orientation::H), Some(ObjectType::Line), 1.0);
     let mut all = v.clone();
     all.extend(h.clone());
-    let merged = merge_edges(
-        &all,
-        s.snap_x,
-        s.snap_y,
-        s.join_x,
-        s.join_y,
-    );
+    let merged = merge_edges(&all, s.snap_x, s.snap_y, s.join_x, s.join_y);
     filter_edges(&merged, None, None, s.edge_min_length)
 }
 
@@ -360,12 +330,8 @@ pub fn find_tables(
 ) -> Vec<Vec<Rect>> {
     let edges = make_edges(page_rect, clip, page_index, drawings, chars, s);
     let edges = get_edges(&edges, s);
-    let intersections = super::edges::edges_to_intersections(
-        &edges,
-        s.intersection,
-        s.intersection,
-    );
+    let intersections =
+        super::edges::edges_to_intersections(&edges, s.intersection, s.intersection);
     let cells = super::table::intersections_to_cells(&intersections);
     super::table::cells_to_tables(&cells, text)
 }
-

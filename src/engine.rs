@@ -25,9 +25,7 @@ pub fn page_text(doc: &Document, index: usize) -> Result<String> {
     let ids: Vec<ObjectId> = doc.get_pages().values().copied().collect();
     let id = *ids.get(index).context("página inexistente")?;
     let page = page_dict(doc, id)?;
-    let mut collector = crate::p4l::drawings::Collector::new(
-        crate::p4l::page::page_rect(&page).y1,
-    );
+    let mut collector = crate::p4l::drawings::Collector::new(crate::p4l::page::page_rect(&page).y1);
     let (stext, _) = crate::p4l::page::run_page(doc, &page, &mut collector)?;
 
     let mut out = String::new();
@@ -47,9 +45,9 @@ pub fn page_text(doc: &Document, index: usize) -> Result<String> {
 /// invariante de no-duplicación: un carácter pertenece o a una celda o al
 /// texto suelto, nunca a los dos.
 fn in_table(mid: (f64, f64), tables: &[crate::p4l::rect::Rect]) -> bool {
-    tables.iter().any(|t| {
-        mid.0 >= t.0 && mid.0 < t.2 && mid.1 >= t.1 && mid.1 < t.3
-    })
+    tables
+        .iter()
+        .any(|t| mid.0 >= t.0 && mid.0 < t.2 && mid.1 >= t.1 && mid.1 < t.3)
 }
 
 /// Las tablas de una página, con la misma selección que `p4l::rag`: al menos
@@ -62,7 +60,7 @@ fn page_tables(
     chars: &[crate::p4l::table::CharInfo],
     text: &[crate::p4l::text::Char],
 ) -> Vec<crate::p4l::table::Table> {
-    use crate::p4l::finder::{Settings, find_tables};
+    use crate::p4l::finder::{find_tables, Settings};
     use crate::p4l::table::{Table, TableHeader};
 
     let cells = find_tables(
@@ -76,12 +74,15 @@ fn page_tables(
     );
     let mut out = vec![];
     for cells in &cells {
-        let table = Table::new(cells, TableHeader {
-            bbox: crate::p4l::rect::join(cells).unwrap_or(page_rect),
-            cells: cells.iter().copied().map(Some).collect(),
-            names: vec![],
-            external: false,
-        });
+        let table = Table::new(
+            cells,
+            TableHeader {
+                bbox: crate::p4l::rect::join(cells).unwrap_or(page_rect),
+                cells: cells.iter().copied().map(Some).collect(),
+                names: vec![],
+                external: false,
+            },
+        );
         if table.rows.len() < 2 || table.col_count() < 2 {
             continue;
         }
@@ -112,10 +113,7 @@ fn ir_table(
                 .iter()
                 .map(|cell| {
                     let (rect, text) = match cell {
-                        Some(c) => (
-                            *c,
-                            crate::p4l::table::extract_cells(blocks, *c, true, true),
-                        ),
+                        Some(c) => (*c, crate::p4l::table::extract_cells(blocks, *c, true, true)),
                         // Un hueco o un span: celda vacía en la misma posición.
                         None => (row.bbox, String::new()),
                     };
@@ -203,7 +201,9 @@ fn mark_repeated(pages: &mut [crate::ir::Page]) {
         for block in page.blocks.iter() {
             if block.kind == crate::ir::BlockKind::Text {
                 if let Some(t) = &block.text {
-                    *counts.entry(crate::cleanup::normalize_for_match(t)).or_default() += 1;
+                    *counts
+                        .entry(crate::cleanup::normalize_for_match(t))
+                        .or_default() += 1;
                 }
             }
         }
@@ -226,10 +226,7 @@ pub fn extract(doc: &Document) -> Result<crate::ir::Document> {
 }
 
 /// Construye el IR completo de un PDF (spec 002).
-pub fn extract_with_options(
-    doc: &Document,
-    opts: &ExtractOptions,
-) -> Result<crate::ir::Document> {
+pub fn extract_with_options(doc: &Document, opts: &ExtractOptions) -> Result<crate::ir::Document> {
     use crate::ir::*;
 
     let ids: Vec<ObjectId> = doc.get_pages().values().copied().collect();
@@ -262,9 +259,14 @@ pub fn extract_with_options(
             .flat_map(|l| l.chars.iter())
             .cloned()
             .collect();
-        let tables = page_tables((box_.x0, box_.y0, box_.x1, box_.y1), i, &drawings, &chars, &text);
-        let table_rects: Vec<crate::p4l::rect::Rect> =
-            tables.iter().map(|t| t.bbox()).collect();
+        let tables = page_tables(
+            (box_.x0, box_.y0, box_.x1, box_.y1),
+            i,
+            &drawings,
+            &chars,
+            &text,
+        );
+        let table_rects: Vec<crate::p4l::rect::Rect> = tables.iter().map(|t| t.bbox()).collect();
 
         let mut text_out = String::new();
         let mut spans_out: Vec<crate::ir::Span> = vec![];
@@ -303,7 +305,6 @@ pub fn extract_with_options(
                         spans_out.push(styled_span(span, &text, &links));
                         spans_out.last_mut().unwrap().line = line_no;
                     }
-
                 }
                 for (size, n) in crate::p4l::headers::count_spans(&line.spans) {
                     *sizes.entry(size).or_default() += n;
@@ -367,13 +368,10 @@ pub fn extract_with_options(
                     ocr_loaded = true;
                 }
                 match ocr_engine.as_mut() {
-                    Some(e) => crate::extract::recognize_image(
-                        e,
-                        &raw,
-                        opts.ocr_min_chars,
-                        &mut seen_ocr,
-                    )
-                    .context("OCR de imagen en el IR")?,
+                    Some(e) => {
+                        crate::extract::recognize_image(e, &raw, opts.ocr_min_chars, &mut seen_ocr)
+                            .context("OCR de imagen en el IR")?
+                    }
                     None => None,
                 }
             } else {

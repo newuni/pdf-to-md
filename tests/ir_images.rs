@@ -15,8 +15,7 @@ const WIDTH: usize = 1728;
 const HEIGHT: usize = 256;
 
 fn fixture() -> Vec<u8> {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/golden/ccitt.g4");
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/golden/ccitt.g4");
     std::fs::read(&path).expect("fixture ccitt.g4")
 }
 
@@ -72,8 +71,11 @@ fn pdf(pages: usize) -> Vec<u8> {
     out.extend_from_slice(&data);
     out.extend_from_slice(b"endstream\nendobj\n");
     out.extend_from_slice(
-        format!("trailer << /Size {} /Root 1 0 R >>\nstartxref\n0\n%%EOF\n", 101 + pages)
-            .as_bytes(),
+        format!(
+            "trailer << /Size {} /Root 1 0 R >>\nstartxref\n0\n%%EOF\n",
+            101 + pages
+        )
+        .as_bytes(),
     );
     out
 }

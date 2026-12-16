@@ -47,8 +47,7 @@ pub fn atomic_write_text(path: &std::path::Path, text: &str) -> std::io::Result<
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or("out.md");
-    let tmp = path
-        .with_file_name(format!(".{file_name}.tmp-{}", std::process::id()));
+    let tmp = path.with_file_name(format!(".{file_name}.tmp-{}", std::process::id()));
     std::fs::write(&tmp, text)?;
     std::fs::rename(&tmp, path)?;
     Ok(())

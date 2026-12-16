@@ -41,7 +41,10 @@ impl IdentifyHeaders {
         let mut temp: Vec<(i32, i32)> = fontsizes.iter().map(|(k, v)| (*k, *v)).collect();
         temp.sort_by(|a, b| a.1.cmp(&b.1).then(a.0.cmp(&b.0)));
 
-        let body_limit = temp.last().map(|t| body_limit.max(t.0 as f64)).unwrap_or(body_limit);
+        let body_limit = temp
+            .last()
+            .map(|t| body_limit.max(t.0 as f64))
+            .unwrap_or(body_limit);
 
         // Up to `max_levels` sizes above the body text, largest first.
         let mut sizes: Vec<i32> = fontsizes
@@ -76,7 +79,10 @@ impl IdentifyHeaders {
         if fontsize as f64 <= self.body_limit {
             return "";
         }
-        self.header_id.get(&fontsize).map(String::as_str).unwrap_or("")
+        self.header_id
+            .get(&fontsize)
+            .map(String::as_str)
+            .unwrap_or("")
     }
 }
 

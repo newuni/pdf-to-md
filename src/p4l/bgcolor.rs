@@ -30,9 +30,10 @@ pub fn bg_color(rect: Rect, drawings: &[Drawing], chars: &[Char]) -> Option<[f64
         let colour = unicolor(clip, drawings, chars)?;
         match first {
             None => first = Some(colour),
-            Some(f) if (f[0] - colour[0]).abs() < 1e-3
-                && (f[1] - colour[1]).abs() < 1e-3
-                && (f[2] - colour[2]).abs() < 1e-3 => {}
+            Some(f)
+                if (f[0] - colour[0]).abs() < 1e-3
+                    && (f[1] - colour[1]).abs() < 1e-3
+                    && (f[2] - colour[2]).abs() < 1e-3 => {}
             _ => return None,
         }
     }
@@ -100,4 +101,3 @@ fn unpack(color: u32) -> [f64; 3] {
         (color & 0xff) as f64 / 255.0,
     ]
 }
-

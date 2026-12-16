@@ -16,12 +16,12 @@ use anyhow::Result;
 use lopdf::content::Operation;
 use lopdf::{Dictionary, Document, Object, ObjectId};
 
-use crate::extract::{
-    colorspace_names, extgstate_names, font_names, multiply_pub, page_operations, xobject_names,
-};
 use super::drawings::{Collector, Drawing, Kind};
 use super::font::Font;
 use super::text::{expansion, pre_translate, Stext};
+use crate::extract::{
+    colorspace_names, extgstate_names, font_names, multiply_pub, page_operations, xobject_names,
+};
 
 /// Form XObject nesting limit, mirroring MuPDF's own guard.
 const MAX_DEPTH: usize = 32;
@@ -239,25 +239,12 @@ pub fn run_page<'d>(
     let mut tos = Tos::new();
     let xobj: HashMap<String, ObjectId> = xobject_names(doc, page).into_iter().collect();
     let font_res: HashMap<String, ObjectId> = font_names(doc, page).into_iter().collect();
-    let cs_res: HashMap<String, ObjectId> =
-        colorspace_names(doc, page).into_iter().collect();
-    let eg_res: HashMap<String, ObjectId> =
-        extgstate_names(doc, page).into_iter().collect();
+    let cs_res: HashMap<String, ObjectId> = colorspace_names(doc, page).into_iter().collect();
+    let eg_res: HashMap<String, ObjectId> = extgstate_names(doc, page).into_iter().collect();
     let ops = page_operations(doc, page)?;
     run(
-        doc,
-        &ops,
-        &mut gs,
-        &mut tos,
-        &mut stext,
-        &mut fonts,
-        &font_res,
-        &cs_res,
-        &eg_res,
-        &xobj,
-        collector,
-        mediabox,
-        0,
+        doc, &ops, &mut gs, &mut tos, &mut stext, &mut fonts, &font_res, &cs_res, &eg_res, &xobj,
+        collector, mediabox, 0,
     );
     let drawings = collector.take();
     // `fz_stext_close_device`: the underlines and strikeouts are strokes drawn
@@ -266,7 +253,10 @@ pub fn run_page<'d>(
     if std::env::var_os("PDF_TO_MD_RAG_RECTS").is_some() {
         eprintln!("  drawings={} rects={}", drawings.len(), rects.len());
         for r in &rects {
-            eprintln!("    rect={:?} from={:?} to={:?} t={}", r.rect, r.from, r.to, r.thickness);
+            eprintln!(
+                "    rect={:?} from={:?} to={:?} t={}",
+                r.rect, r.from, r.to, r.thickness
+            );
         }
     }
     super::styles::check_rects_for_strikeout(&mut stext.blocks, &rects);
@@ -337,7 +327,8 @@ fn run<'d>(
                         eprintln!(
                             "    Tf {:?} -> {:?} code_bytes={:?}",
                             String::from_utf8_lossy(name),
-                            font.as_ref().map(|f| (&f.name, f.code_bytes, f.ascender, f.descender)),
+                            font.as_ref()
+                                .map(|f| (&f.name, f.code_bytes, f.ascender, f.descender)),
                             font.as_ref().map(|f| f.code_bytes)
                         );
                     }
@@ -522,13 +513,7 @@ fn run<'d>(
 ///
 /// `tos.render` is the raw `Tr` mode (0..7), matched by the switch in
 /// `pdf_flush_text_imp`; fill runs before stroke, invisible before both.
-fn flush(
-    doc: &Document,
-    ctm: [f64; 6],
-    tos: &mut Tos,
-    stext: &mut Stext,
-    mediabox: Rect,
-) {
+fn flush(doc: &Document, ctm: [f64; 6], tos: &mut Tos, stext: &mut Stext, mediabox: Rect) {
     let _ = doc;
     let items = std::mem::take(&mut tos.items);
     let span_starts = std::mem::take(&mut tos.span_starts);
@@ -555,11 +540,7 @@ fn flush(
         mediabox.y1 - ctm[5],
     ];
     if std::env::var_os("PDF_TO_MD_RAG_DEBUG").is_some() && !items.is_empty() {
-        eprintln!(
-            "  flush size={} n={}",
-            tos.size,
-            items.len()
-        );
+        eprintln!("  flush size={} n={}", tos.size, items.len());
         for it in &items {
             let page_trm = multiply_pub(page_ctm, it.trm);
             eprintln!(
@@ -579,17 +560,9 @@ fn flush(
         }
     }
     let mut replaced: Vec<Option<char>> = vec![None; items.len()];
-    if let Some(at) = tos
-        .metatext
-        .iter_mut()
-        .rev()
-        .find(|m| !m.is_empty())
-    {
+    if let Some(at) = tos.metatext.iter_mut().rev().find(|m| !m.is_empty()) {
         for (k, start) in span_starts.iter().enumerate() {
-            let end = span_starts
-                .get(k + 1)
-                .copied()
-                .unwrap_or(items.len());
+            let end = span_starts.get(k + 1).copied().unwrap_or(items.len());
             let span: Vec<char> = items[*start..end].iter().map(|i| i.c).collect();
             let out = at.extract(&span);
             for (j, c) in out.iter().enumerate() {
@@ -654,13 +627,7 @@ fn flush_leftovers(tos: &mut Tos, stext: &mut Stext, mediabox: Rect, at_pen: boo
 
 /// `pdf_flush_text_imp` with `flush_clip = 1`, called at `ET`: the clip pass
 /// of the accumulated clip buffer, `FZ_STEXT_FILLED | FZ_STEXT_CLIPPED`.
-fn flush_clip(
-    doc: &Document,
-    ctm: [f64; 6],
-    tos: &mut Tos,
-    stext: &mut Stext,
-    mediabox: Rect,
-) {
+fn flush_clip(doc: &Document, ctm: [f64; 6], tos: &mut Tos, stext: &mut Stext, mediabox: Rect) {
     let _ = doc;
     let items = std::mem::take(&mut tos.items_clip);
     let page_ctm = [
@@ -690,8 +657,10 @@ fn flush_clip(
 /// never sets that flag.
 fn normalize_ws(c: char) -> char {
     let n = c as u32;
-    if matches!(n, 0x09 | 0x20 | 0xA0 | 0x1680 | 0x180E | 0x202F | 0x205F | 0x3000)
-        || (0x2000..=0x200A).contains(&n)
+    if matches!(
+        n,
+        0x09 | 0x20 | 0xA0 | 0x1680 | 0x180E | 0x202F | 0x205F | 0x3000
+    ) || (0x2000..=0x200A).contains(&n)
     {
         ' '
     } else {
@@ -809,14 +778,7 @@ fn show_char(tos: &mut Tos, font: &Font, code: u32, text: &str) {
         c = '\u{fffd}';
     }
 
-    let tsm = [
-        tos.size * tos.scale,
-        0.0,
-        0.0,
-        tos.size,
-        0.0,
-        tos.rise,
-    ];
+    let tsm = [tos.size * tos.scale, 0.0, 0.0, tos.size, 0.0, tos.rise];
     let adv = font.advance(code);
     tos.char_tx = (adv * tos.size + tos.char_space) * tos.scale;
     tos.char_ty = 0.0;
@@ -836,8 +798,6 @@ fn show_char(tos: &mut Tos, font: &Font, code: u32, text: &str) {
     tos.move_after_char();
     let _ = tsm;
 }
-
-
 
 /// A string operand's raw bytes.
 fn string_bytes(o: Option<&Object>) -> &[u8] {
@@ -907,7 +867,11 @@ pub fn page_rect(page: &Dictionary) -> Rect {
         .get(b"MediaBox")
         .ok()
         .and_then(|o| o.as_array().ok())
-        .map(|a| a.iter().filter_map(|o| number(Some(o))).collect::<Vec<f64>>());
+        .map(|a| {
+            a.iter()
+                .filter_map(|o| number(Some(o)))
+                .collect::<Vec<f64>>()
+        });
     let n = items.unwrap_or_default();
     if n.len() >= 4 {
         Rect {
@@ -1176,10 +1140,7 @@ fn clamp01(v: f64) -> f64 {
 fn stream_ops(doc: &Document, dict: &Dictionary) -> Result<Vec<Operation>> {
     let id = dict.get(b"Contents")?.as_reference()?;
     let obj = doc.get_object(id)?.clone();
-    page_operations(doc, &Dictionary::from_iter([(
-        b"Contents".to_vec(),
-        obj,
-    )]))
+    page_operations(doc, &Dictionary::from_iter([(b"Contents".to_vec(), obj)]))
 }
 
 #[cfg(test)]
@@ -1271,9 +1232,7 @@ mod tests {
     /// and clearing the buffer at `Tf` dropped 4430 of its 4430 characters.
     #[test]
     fn a_font_switch_keeps_the_buffered_characters() {
-        let stext = two_fonts(
-            "BT /F1 12 Tf 72 720 Td (He) Tj /F2 12 Tf 100 720 Td (llo) Tj ET",
-        );
+        let stext = two_fonts("BT /F1 12 Tf 72 720 Td (He) Tj /F2 12 Tf 100 720 Td (llo) Tj ET");
         let text: String = chars(&stext).iter().map(|(c, _)| *c).collect();
         assert_eq!(text, "Hello");
     }
@@ -1341,21 +1300,16 @@ mod tests {
         // The rag pipeline never sets FZ_STEXT_PRESERVE_WHITESPACE, so the
         // whitespace switch in fz_add_stext_char applies to every char.
         for c in [
-            '\t',
-            ' ',
-            '\u{a0}',
-            '\u{1680}',
-            '\u{180e}',
-            '\u{2000}',
-            '\u{2009}',
-            '\u{200a}',
-            '\u{202f}',
-            '\u{205f}',
-            '\u{3000}',
+            '\t', ' ', '\u{a0}', '\u{1680}', '\u{180e}', '\u{2000}', '\u{2009}', '\u{200a}',
+            '\u{202f}', '\u{205f}', '\u{3000}',
         ] {
             assert_eq!(normalize_ws(c), ' ', "{c:?} must become a space");
         }
         assert_eq!(normalize_ws('x'), 'x');
-        assert_eq!(normalize_ws('\u{200b}'), '\u{200b}', "zero-width space is not a space");
+        assert_eq!(
+            normalize_ws('\u{200b}'),
+            '\u{200b}',
+            "zero-width space is not a space"
+        );
     }
 }

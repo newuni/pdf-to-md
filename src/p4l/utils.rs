@@ -14,10 +14,7 @@ pub fn is_white_char(c: char) -> bool {
     if n <= 32 {
         return true;
     }
-    matches!(
-        n,
-        0x00a0 | 0x2000..=0x200a | 0x202f | 0x205f | 0x3000
-    )
+    matches!(n, 0x00a0 | 0x2000..=0x200a | 0x202f | 0x205f | 0x3000)
 }
 
 /// `is_white`: true when every character of the text is blank. An empty

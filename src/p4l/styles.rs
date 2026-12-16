@@ -42,7 +42,10 @@ pub fn collect_rects(drawings: &[Drawing]) -> Vec<RectDetails> {
         let argb = pack(paint(d));
         // `check_for_strikeout`'s dedup: an earlier rect of the same colour
         // that already covers this one wins.
-        if out.iter().any(|r: &RectDetails| r.argb == argb && covers(r.rect, rect)) {
+        if out
+            .iter()
+            .any(|r: &RectDetails| r.argb == argb && covers(r.rect, rect))
+        {
             continue;
         }
         let w = rect.2 - rect.0;
@@ -81,12 +84,7 @@ pub fn collect_rects(drawings: &[Drawing]) -> Vec<RectDetails> {
 fn rectangle(d: &Drawing) -> Option<Rect> {
     let points = match d.items.as_slice() {
         // `re`: a move and three lines over the four corners.
-        [Item::Rect(r)] => [
-            (r.0, r.1),
-            (r.2, r.1),
-            (r.2, r.3),
-            (r.0, r.3),
-        ],
+        [Item::Rect(r)] => [(r.0, r.1), (r.2, r.1), (r.2, r.3), (r.0, r.3)],
         // `m` followed by one line.
         [Item::Line { p0, p1 }] => [*p0, *p1, *p1, *p0],
         _ => return None,
@@ -139,9 +137,8 @@ fn expanded_rect(ch: &Char, dir: (f64, f64), size: f64) -> Rect {
     let quad = [(x0, y0), (x1, y0), (x0, y1), (x1, y1)];
     let origin = ch.origin;
 
-    let ascent = (calculate_ascent(quad[0], origin, dir)
-        + calculate_ascent(quad[1], origin, dir))
-        / 2.0;
+    let ascent =
+        (calculate_ascent(quad[0], origin, dir) + calculate_ascent(quad[1], origin, dir)) / 2.0;
     let left = (quad[2].0 - quad[0].0, quad[2].1 - quad[0].1);
     let right = (quad[3].0 - quad[1].0, quad[3].1 - quad[1].1);
     let mut height = (left.0.hypot(left.1) + right.0.hypot(right.1)) / 2.0;
@@ -164,14 +161,8 @@ fn expanded_rect(ch: &Char, dir: (f64, f64), size: f64) -> Rect {
         height = -height;
     }
 
-    let ll = (
-        quad[2].0 + -height * dir.1,
-        quad[2].1 + height * dir.0,
-    );
-    let lr = (
-        quad[3].0 + -height * dir.1,
-        quad[3].1 + height * dir.0,
-    );
+    let ll = (quad[2].0 + -height * dir.1, quad[2].1 + height * dir.0);
+    let lr = (quad[3].0 + -height * dir.1, quad[3].1 + height * dir.0);
     let ul = (
         quad[0].0 - -extra_rise * dir.1,
         quad[0].1 - extra_rise * dir.0,
@@ -259,7 +250,9 @@ fn check_line(line: &mut Line, rd: &RectDetails, dir: (f64, f64)) {
     if debug {
         eprintln!(
             "    line dir={:?} same={} n={}",
-            line.dir, same, line.chars.len()
+            line.dir,
+            same,
+            line.chars.len()
         );
     }
     if !same {
@@ -270,7 +263,10 @@ fn check_line(line: &mut Line, rd: &RectDetails, dir: (f64, f64)) {
         if std::env::var_os("PDF_TO_MD_RAG_STYLES").is_some() {
             eprintln!(
                 "      {:?} box={:?} from={:?} to={:?} crosses={}",
-                ch.c, ch_box, rd.from, rd.to,
+                ch.c,
+                ch_box,
+                rd.from,
+                rd.to,
                 line_crosses_rect(rd.from, rd.to, ch_box)
             );
         }
@@ -426,6 +422,10 @@ mod tests {
             (10.0, 5.0),
             (2.0, 0.0, 8.0, 10.0)
         ));
-        assert!(!line_crosses_rect((0.0, 20.0), (10.0, 20.0), (2.0, 0.0, 8.0, 10.0)));
+        assert!(!line_crosses_rect(
+            (0.0, 20.0),
+            (10.0, 20.0),
+            (2.0, 0.0, 8.0, 10.0)
+        ));
     }
 }

@@ -22,7 +22,12 @@ pub struct RawLine {
 }
 
 /// `get_raw_lines`: the sorted lines of a page inside `clip`.
-pub fn get_raw_lines(blocks: &[Block], clip: Rect, tolerance: f64, ignore_invisible: bool) -> Vec<RawLine> {
+pub fn get_raw_lines(
+    blocks: &[Block],
+    clip: Rect,
+    tolerance: f64,
+    ignore_invisible: bool,
+) -> Vec<RawLine> {
     let mut spans: Vec<Span> = Vec::new();
     for (bno, block) in blocks.iter().enumerate() {
         if is_empty(block.bbox) {
@@ -44,8 +49,8 @@ pub fn get_raw_lines(blocks: &[Block], clip: Rect, tolerance: f64, ignore_invisi
                     continue;
                 }
                 // Type3 font text is never invisible.
-                let invisible = s.alpha == 0 && ignore_invisible
-                    && !s.font.starts_with(TYPE3_FONT_NAME);
+                let invisible =
+                    s.alpha == 0 && ignore_invisible && !s.font.starts_with(TYPE3_FONT_NAME);
                 if invisible {
                     continue;
                 }
@@ -81,8 +86,8 @@ pub fn get_raw_lines(blocks: &[Block], clip: Rect, tolerance: f64, ignore_invisi
 
     for s in spans.iter().skip(1) {
         let prev = line.last().unwrap().bbox;
-        let close = (s.bbox.3 - prev.3).abs() <= tolerance
-            || (s.bbox.1 - prev.1).abs() <= tolerance;
+        let close =
+            (s.bbox.3 - prev.3).abs() <= tolerance || (s.bbox.1 - prev.1).abs() <= tolerance;
         if close {
             lrect = join_rect(lrect, s.bbox);
             line.push(s.clone());
@@ -106,7 +111,8 @@ pub fn get_raw_lines(blocks: &[Block], clip: Rect, tolerance: f64, ignore_invisi
 fn sanitize_spans(line: &[Span]) -> Vec<Span> {
     let mut sorted: Vec<Span> = line.to_vec();
     sorted.sort_by(|a, b| {
-        a.bbox.0
+        a.bbox
+            .0
             .partial_cmp(&b.bbox.0)
             .unwrap_or(std::cmp::Ordering::Equal)
     });
@@ -139,12 +145,7 @@ fn sanitize_spans(line: &[Span]) -> Vec<Span> {
 
 /// `Rect.__ior__`: the union of two boxes.
 pub fn join_rect(a: Rect, b: Rect) -> Rect {
-    (
-        a.0.min(b.0),
-        a.1.min(b.1),
-        a.2.max(b.2),
-        a.3.max(b.3),
-    )
+    (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3))
 }
 
 #[cfg(test)]
@@ -199,7 +200,14 @@ mod tests {
         ])];
         let lines = get_raw_lines(&blocks, (0.0, 0.0, 1000.0, 1000.0), 3.0, true);
         assert_eq!(lines.len(), 1);
-        assert_eq!(lines[0].spans.iter().map(|s| s.text.as_str()).collect::<Vec<_>>(), ["hello", "world"]);
+        assert_eq!(
+            lines[0]
+                .spans
+                .iter()
+                .map(|s| s.text.as_str())
+                .collect::<Vec<_>>(),
+            ["hello", "world"]
+        );
     }
 
     #[test]

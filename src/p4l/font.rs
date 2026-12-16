@@ -117,7 +117,11 @@ impl<'d> Font<'d> {
             let end = (i + self.code_bytes).min(bytes.len());
             let chunk = &bytes[i..end];
             let code = chunk.iter().fold(0u32, |acc, b| (acc << 8) | *b as u32);
-            let text = self.encoding.bytes_to_string(chunk).ok().unwrap_or_default();
+            let text = self
+                .encoding
+                .bytes_to_string(chunk)
+                .ok()
+                .unwrap_or_default();
             out.push((code, text));
             i = end;
         }
@@ -274,11 +278,7 @@ fn sfnt_table<'a>(raw: &'a [u8], tag: &[u8; 4]) -> Option<&'a [u8]> {
 /// scales them by 0.001, while `pdf_load_type3_font` pre-scales each width by
 /// the FontMatrix `a` (`w = t3matrix.a * w * 1000`, then `* 0.001`). A Type0
 /// font reads its ranges from `/W` with `/DW` as the default.
-fn advance_widths(
-    doc: &Document,
-    dict: &Dictionary,
-    type3: bool,
-) -> (Vec<(u32, u32, f64)>, f64) {
+fn advance_widths(doc: &Document, dict: &Dictionary, type3: bool) -> (Vec<(u32, u32, f64)>, f64) {
     // A Type0 font delegates to a CIDFont descendant, which is where MuPDF
     // reads `/DW` and `/W` from (`load_cid_font`).
     let cid = matches!(
@@ -303,11 +303,7 @@ fn advance_widths(
                 // `c0 [w0 .. wn]`: one range per listed code.
                 Item::List(ws) => {
                     for (k, w) in ws.iter().enumerate() {
-                        out.push((
-                            c0 as u32 + k as u32,
-                            c0 as u32 + k as u32,
-                            w * 0.001,
-                        ));
+                        out.push((c0 as u32 + k as u32, c0 as u32 + k as u32, w * 0.001));
                     }
                     i += 2;
                 }
@@ -448,7 +444,8 @@ mod tests {
     fn type3_font() -> (Document, Dictionary) {
         let doc = Document::with_version("1.7");
         let mut dict = Dictionary::new();
-        dict.set(b"FontBBox",
+        dict.set(
+            b"FontBBox",
             Object::Array(vec![
                 Object::Real(68.0),
                 Object::Real(495.0),
@@ -456,7 +453,8 @@ mod tests {
                 Object::Real(-1951.0),
             ]),
         );
-        dict.set(b"FontMatrix",
+        dict.set(
+            b"FontMatrix",
             Object::Array(vec![
                 Object::Real(0.00048828127),
                 Object::Real(0.0),
@@ -590,11 +588,7 @@ mod cid_tests {
     #[test]
     fn a_cid_font_reads_its_widths_from_the_descendant() {
         let (doc, dict) = cid_font();
-        let descendant = dict
-            .get(b"DescendantFonts")
-            .unwrap()
-            .as_array()
-            .unwrap();
+        let descendant = dict.get(b"DescendantFonts").unwrap().as_array().unwrap();
         let id = match descendant.first().unwrap() {
             Object::Reference(id) => *id,
             _ => panic!("reference"),

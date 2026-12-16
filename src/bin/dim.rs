@@ -1,5 +1,6 @@
 fn main() {
-    let rec = rten::Model::load_static_slice(include_bytes!("../../models/text-recognition.onnx")).unwrap();
+    let rec = rten::Model::load_static_slice(include_bytes!("../../models/text-recognition.onnx"))
+        .unwrap();
     let out_id = rec.output_ids()[0];
     let info = rec.node_info(out_id).unwrap();
     println!("output shape: {:?}", info.shape());

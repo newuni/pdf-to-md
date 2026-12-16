@@ -8,7 +8,11 @@ fn main() {
     println!("pages: {}", pages.len());
 
     for (pageno, page_id) in pages.iter().take(3) {
-        let page = doc.get_object(*page_id).expect("page obj").as_dict().unwrap();
+        let page = doc
+            .get_object(*page_id)
+            .expect("page obj")
+            .as_dict()
+            .unwrap();
         let xobj = page
             .get(b"Resources")
             .ok()
@@ -34,7 +38,10 @@ fn main() {
             let filter = dict.get(b"Filter").ok();
             let width = dict.get(b"Width").ok();
             let height = dict.get(b"Height").ok();
-            let decoded = s.decompressed_content().map(|d| d.len()).unwrap_or_default();
+            let decoded = s
+                .decompressed_content()
+                .map(|d| d.len())
+                .unwrap_or_default();
             println!(
                 "page {pageno} xobj {name:?} subtype={subtype:?} filter={filter:?} \
                  {width:?}x{height:?} raw={} decoded={decoded}",

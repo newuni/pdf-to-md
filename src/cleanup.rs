@@ -65,8 +65,7 @@ pub fn cleanup_common(text: &str) -> String {
         previous_blank = false;
 
         // Drop isolated page numbers / footers commonly produced by poppler.
-        let all_digits =
-            !stripped.is_empty() && stripped.chars().all(|c| c.is_numeric());
+        let all_digits = !stripped.is_empty() && stripped.chars().all(|c| c.is_numeric());
         if all_digits || matches!(stripped.to_lowercase().as_str(), "f" | "ff") {
             continue;
         }
@@ -261,6 +260,9 @@ mod tests {
 
     #[test]
     fn ocr_text_collapses_whitespace() {
-        assert_eq!(cleanup_ocr_text(" hola   mundo \n\n  fin "), "hola mundo\n\nfin");
+        assert_eq!(
+            cleanup_ocr_text(" hola   mundo \n\n  fin "),
+            "hola mundo\n\nfin"
+        );
     }
 }

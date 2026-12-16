@@ -42,7 +42,10 @@ fn chars_to_bbox(chars: &[CharInfo]) -> super::rect::Rect {
     let x0 = chars.iter().map(|c| c.x0).fold(f64::INFINITY, f64::min);
     let top = chars.iter().map(|c| c.top).fold(f64::INFINITY, f64::min);
     let x1 = chars.iter().map(|c| c.x1).fold(f64::NEG_INFINITY, f64::max);
-    let bottom = chars.iter().map(|c| c.bottom).fold(f64::NEG_INFINITY, f64::max);
+    let bottom = chars
+        .iter()
+        .map(|c| c.bottom)
+        .fold(f64::NEG_INFINITY, f64::max);
     (x0, top, x1, bottom)
 }
 
@@ -133,8 +136,7 @@ impl WordExtractor {
         let mut current: Vec<CharInfo> = Vec::new();
         for c in chars {
             let text = &c.text;
-            if !self.keep_blank_chars && text.chars().all(char::is_whitespace) && !text.is_empty()
-            {
+            if !self.keep_blank_chars && text.chars().all(char::is_whitespace) && !text.is_empty() {
                 if !current.is_empty() {
                     out.push(current.clone());
                     current.clear();
@@ -173,8 +175,7 @@ impl WordExtractor {
                     } else {
                         (a.doctop, b.doctop)
                     };
-                    ax.partial_cmp(&bx)
-                        .unwrap_or(std::cmp::Ordering::Equal)
+                    ax.partial_cmp(&bx).unwrap_or(std::cmp::Ordering::Equal)
                 });
                 let ltr = if upright {
                     self.horizontal_ltr
@@ -306,7 +307,11 @@ pub fn extract_text(chars: &[CharInfo], y_tolerance: f64) -> String {
                 by_x.unwrap_or(std::cmp::Ordering::Equal)
                     .then(by_y.unwrap_or(std::cmp::Ordering::Equal))
             });
-            words.iter().map(|w| w.text.clone()).collect::<Vec<String>>().join(" ")
+            words
+                .iter()
+                .map(|w| w.text.clone())
+                .collect::<Vec<String>>()
+                .join(" ")
         }
         _ => {
             let lines = cluster_objects(&words, word_line_top, y_tolerance)
@@ -350,7 +355,8 @@ pub fn make_chars(blocks: &[Block], doctop_base: f64) -> Vec<CharInfo> {
             let upright = ldir.1 == 0.0;
             let mut spans: Vec<&super::span::Span> = line.spans.iter().collect();
             spans.sort_by(|a, b| {
-                a.bbox.0
+                a.bbox
+                    .0
                     .partial_cmp(&b.bbox.0)
                     .unwrap_or(std::cmp::Ordering::Equal)
             });
@@ -375,10 +381,7 @@ pub fn make_chars(blocks: &[Block], doctop_base: f64) -> Vec<CharInfo> {
                         let ox = ch.origin.0;
                         let size = span.size as f64;
                         if ldir.1 > 0.0 {
-                            (
-                                Some(ox - (size - line_ascent)),
-                                Some(ox + line_ascent),
-                            )
+                            (Some(ox - (size - line_ascent)), Some(ox + line_ascent))
                         } else {
                             (Some(ox - line_ascent), Some(ox + (size - line_ascent)))
                         }
@@ -415,8 +418,8 @@ pub fn make_chars(blocks: &[Block], doctop_base: f64) -> Vec<CharInfo> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::super::span::{Line, Span, SpanChar};
+    use super::*;
 
     /// One character record, as `tools/probe_words.py` builds it: a 10-unit
     /// font whose ascender and descender add up to the size.

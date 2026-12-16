@@ -21,7 +21,10 @@ fn fmt_color(c: Option<[f64; 3]>) -> String {
         None => "None".to_string(),
         Some(c) => format!(
             "({})",
-            c.iter().map(|v| format!("{:.3}", v)).collect::<Vec<_>>().join(", ")
+            c.iter()
+                .map(|v| format!("{:.3}", v))
+                .collect::<Vec<_>>()
+                .join(", ")
         ),
     }
 }
@@ -32,8 +35,15 @@ fn fmt_item(item: &Item) -> String {
         Item::Line { p0, p1 } => format!("l {} {}", fmt_point(*p0), fmt_point(*p1)),
         Item::Curve(pts) | Item::Quad(pts) => format!(
             "{} {}",
-            if matches!(item, Item::Quad(_)) { "qu" } else { "c" },
-            pts.iter().map(|p| fmt_point(*p)).collect::<Vec<_>>().join(" ")
+            if matches!(item, Item::Quad(_)) {
+                "qu"
+            } else {
+                "c"
+            },
+            pts.iter()
+                .map(|p| fmt_point(*p))
+                .collect::<Vec<_>>()
+                .join(" ")
         ),
     }
 }
@@ -75,8 +85,7 @@ fn fmt_drawing(name: &str, pno: usize, d: &Drawing) -> String {
 #[ignore = "requiere DRAWINGS_PDF"]
 fn dump() -> Result<()> {
     let name = std::env::var("DRAWINGS_PDF").context("DRAWINGS_PDF")?;
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .to_path_buf();
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).to_path_buf();
     let doc = Document::load(root.join("input").join(&name))?;
     let pages = doc.get_pages();
     for (pno, (_, id)) in pages.iter().enumerate() {

@@ -24,12 +24,7 @@ pub fn contains(outer: Rect, inner: Rect) -> bool {
 
 /// `intersect_rects`.
 pub fn intersect(a: Rect, b: Rect) -> Rect {
-    (
-        a.0.max(b.0),
-        a.1.max(b.1),
-        a.2.min(b.2),
-        a.3.min(b.3),
-    )
+    (a.0.max(b.0), a.1.max(b.1), a.2.min(b.2), a.3.min(b.3))
 }
 
 /// `Rect.intersects`: the two boxes share a non-empty area.
@@ -50,10 +45,18 @@ pub fn almost_in(rect: Rect, clip: Rect, portion: f64) -> bool {
 pub fn join(rects: &[Rect]) -> Option<Rect> {
     let first = rects.first()?;
     Some((
-        first.0.min(rects.iter().map(|r| r.0).fold(f64::INFINITY, f64::min)),
-        first.1.min(rects.iter().map(|r| r.1).fold(f64::INFINITY, f64::min)),
-        first.2.max(rects.iter().map(|r| r.2).fold(f64::NEG_INFINITY, f64::max)),
-        first.3.max(rects.iter().map(|r| r.3).fold(f64::NEG_INFINITY, f64::max)),
+        first
+            .0
+            .min(rects.iter().map(|r| r.0).fold(f64::INFINITY, f64::min)),
+        first
+            .1
+            .min(rects.iter().map(|r| r.1).fold(f64::INFINITY, f64::min)),
+        first
+            .2
+            .max(rects.iter().map(|r| r.2).fold(f64::NEG_INFINITY, f64::max)),
+        first
+            .3
+            .max(rects.iter().map(|r| r.3).fold(f64::NEG_INFINITY, f64::max)),
     ))
 }
 
@@ -104,15 +107,29 @@ mod tests {
 
     #[test]
     fn touching_edges_stay_disjoint() {
-        assert!(are_disjoint((0.0, 0.0, 10.0, 10.0), (10.0, 0.0, 20.0, 10.0)));
-        assert!(!are_disjoint((0.0, 0.0, 10.0, 10.0), (5.0, 0.0, 20.0, 10.0)));
+        assert!(are_disjoint(
+            (0.0, 0.0, 10.0, 10.0),
+            (10.0, 0.0, 20.0, 10.0)
+        ));
+        assert!(!are_disjoint(
+            (0.0, 0.0, 10.0, 10.0),
+            (5.0, 0.0, 20.0, 10.0)
+        ));
     }
 
     #[test]
     fn almost_in_uses_the_box_area_not_the_clip() {
         // Half of the box lies outside the clip.
-        assert!(almost_in((0.0, 0.0, 10.0, 10.0), (0.0, 0.0, 6.0, 10.0), 0.51));
-        assert!(!almost_in((0.0, 0.0, 10.0, 10.0), (0.0, 0.0, 4.0, 10.0), 0.51));
+        assert!(almost_in(
+            (0.0, 0.0, 10.0, 10.0),
+            (0.0, 0.0, 6.0, 10.0),
+            0.51
+        ));
+        assert!(!almost_in(
+            (0.0, 0.0, 10.0, 10.0),
+            (0.0, 0.0, 4.0, 10.0),
+            0.51
+        ));
     }
 
     #[test]

@@ -6,9 +6,7 @@
 //! `get_raw_lines` later relies on to detect MuPDF's own line breaks.
 
 use crate::p4l::rect::Rect;
-use crate::p4l::text::{
-    Block as MuBlock, Char, FZ_STEXT_SYNTHETIC, Line as MuLine, Stext,
-};
+use crate::p4l::text::{Block as MuBlock, Char, Line as MuLine, Stext, FZ_STEXT_SYNTHETIC};
 
 /// One character of a span, as pymupdf's dict reports it.
 #[derive(Debug, Clone, PartialEq)]
@@ -91,10 +89,7 @@ fn join_lines(lines: &[Line]) -> Rect {
 
 fn build_line(line: &MuLine, block: usize, line_no: usize) -> Line {
     let spans = build_spans(line, block, line_no);
-    let bbox = spans
-        .iter()
-        .map(|s| s.bbox)
-        .fold(spans[0].bbox, union);
+    let bbox = spans.iter().map(|s| s.bbox).fold(spans[0].bbox, union);
     Line {
         bbox,
         dir: line.dir,
@@ -105,7 +100,12 @@ fn build_line(line: &MuLine, block: usize, line_no: usize) -> Line {
 
 fn build_spans(line: &MuLine, block: usize, line_no: usize) -> Vec<Span> {
     let mut out: Vec<Span> = Vec::new();
-    let mut acc = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
+    let mut acc = (
+        f64::INFINITY,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::NEG_INFINITY,
+    );
     let mut span_acc = acc;
     let mut prev: Option<Key> = None;
     for ch in &line.chars {
@@ -169,12 +169,7 @@ struct Key {
 }
 
 fn union(a: Rect, b: Rect) -> Rect {
-    (
-        a.0.min(b.0),
-        a.1.min(b.1),
-        a.2.max(b.2),
-        a.3.max(b.3),
-    )
+    (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3))
 }
 
 /// `JM_char_bbox`: the character quad, with the vertical-mode adjustment.

@@ -17,8 +17,7 @@ const HEIGHT: usize = 256;
 const TEXT: &str = "HOLA MUNDO 12345";
 
 fn fixture() -> Vec<u8> {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/golden/ccitt.g4");
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/golden/ccitt.g4");
     std::fs::read(&path).expect("fixture ccitt.g4")
 }
 
@@ -99,8 +98,8 @@ fn a_group4_stream_is_decoded_to_a_bitmap() {
 #[test]
 fn black_is_1_inverts_the_bitmap() {
     let plain = image(&pdf("/K -1 /Columns 1728 /Rows 256", "")).expect("sin parms");
-    let inverted = image(&pdf("/K -1 /Columns 1728 /Rows 256 /BlackIs1 true", ""))
-        .expect("con BlackIs1");
+    let inverted =
+        image(&pdf("/K -1 /Columns 1728 /Rows 256 /BlackIs1 true", "")).expect("con BlackIs1");
 
     let dark = plain.data.iter().filter(|v| **v == 0).count();
     let light = plain.data.iter().filter(|v| **v == 255).count();
@@ -114,17 +113,12 @@ fn black_is_1_inverts_the_bitmap() {
 /// `/Decode [1 0]` debe dar la misma inversión que `BlackIs1`.
 #[test]
 fn decode_array_inverts_like_black_is_1() {
-    let black = image(&pdf("/K -1 /Columns 1728 /Rows 256 /BlackIs1 true", ""))
-        .expect("BlackIs1");
-    let array = image(&pdf("/K -1 /Columns 1728 /Rows 256", " /Decode [1 0]"))
-        .expect("/Decode");
+    let black = image(&pdf("/K -1 /Columns 1728 /Rows 256 /BlackIs1 true", "")).expect("BlackIs1");
+    let array = image(&pdf("/K -1 /Columns 1728 /Rows 256", " /Decode [1 0]")).expect("/Decode");
 
     let same = black.data.len() == array.data.len()
         && black.data.iter().zip(&array.data).all(|(a, b)| a == b);
-    assert!(
-        same,
-        "/Decode [1 0] y BlackIs1 deben coincidir"
-    );
+    assert!(same, "/Decode [1 0] y BlackIs1 deben coincidir");
 }
 
 /// La prueba que de verdad importa: `ocrs` lee el texto del stream.
@@ -134,8 +128,8 @@ fn ocr_reads_the_text_of_a_group4_stream() {
     let rgb = img.to_rgb().expect("rgb");
 
     let mut engine = pdf_to_md::ocrs::engine().expect("motor");
-    let text = pdf_to_md::ocrs::recognize(&mut engine, &rgb, WIDTH as u32, HEIGHT as u32)
-        .expect("ocr");
+    let text =
+        pdf_to_md::ocrs::recognize(&mut engine, &rgb, WIDTH as u32, HEIGHT as u32).expect("ocr");
 
     let alnum: String = text
         .chars()
@@ -150,8 +144,7 @@ fn ocr_reads_the_text_of_a_group4_stream() {
 /// `JBIG2Decode` debe reportarse, no fallar en silencio.
 #[test]
 fn jbig2_is_reported_as_unsupported() {
-    let mut bytes = String::from_utf8_lossy(&pdf("/K -1 /Columns 1728 /Rows 256", ""))
-        .to_string();
+    let mut bytes = String::from_utf8_lossy(&pdf("/K -1 /Columns 1728 /Rows 256", "")).to_string();
     bytes = bytes.replace("/Filter /CCITTFaxDecode", "/Filter /JBIG2Decode");
 
     let err = image(&bytes.into_bytes()).expect_err("JBIG2 debe fallar");

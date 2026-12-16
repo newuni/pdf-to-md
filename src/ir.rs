@@ -175,7 +175,10 @@ impl Document {
 
     /// Bloques de una página ordenados por `z` (REQ-IR-1).
     pub fn blocks(&self, page: usize) -> Vec<&Block> {
-        let mut v: Vec<&Block> = self.pages.get(page).map(|p| p.blocks.iter().collect())
+        let mut v: Vec<&Block> = self
+            .pages
+            .get(page)
+            .map(|p| p.blocks.iter().collect())
             .unwrap_or_default();
         v.sort_by_key(|b| b.z);
         v
@@ -196,11 +199,16 @@ impl Document {
 
     /// Conteo de caracteres alfanuméricos por página (REQ-EXT-5).
     pub fn alnum_count(&self, page: usize) -> usize {
-        self.pages.get(page).map(|p| {
-            p.blocks.iter().filter_map(|b| b.text.as_deref()).map(|t| {
-                t.chars().filter(|c| c.is_alphanumeric()).count()
-            }).sum()
-        }).unwrap_or(0)
+        self.pages
+            .get(page)
+            .map(|p| {
+                p.blocks
+                    .iter()
+                    .filter_map(|b| b.text.as_deref())
+                    .map(|t| t.chars().filter(|c| c.is_alphanumeric()).count())
+                    .sum()
+            })
+            .unwrap_or(0)
     }
 
     /// Metadatos serializados con claves en orden alfabético (REQ-IR-5).
@@ -251,15 +259,35 @@ mod tests {
 
     #[test]
     fn coverage_of_a_full_page_background_is_one() {
-        let page = Rect { x0: 0.0, y0: 0.0, x1: 100.0, y1: 100.0 };
-        let full = Rect { x0: 0.0, y0: 0.0, x1: 100.0, y1: 100.0 };
+        let page = Rect {
+            x0: 0.0,
+            y0: 0.0,
+            x1: 100.0,
+            y1: 100.0,
+        };
+        let full = Rect {
+            x0: 0.0,
+            y0: 0.0,
+            x1: 100.0,
+            y1: 100.0,
+        };
         assert_eq!(page.covered_by(&full), 1.0);
     }
 
     #[test]
     fn a_corner_covers_a_fraction_of_the_page() {
-        let page = Rect { x0: 0.0, y0: 0.0, x1: 100.0, y1: 100.0 };
-        let corner = Rect { x0: 0.0, y0: 0.0, x1: 10.0, y1: 10.0 };
+        let page = Rect {
+            x0: 0.0,
+            y0: 0.0,
+            x1: 100.0,
+            y1: 100.0,
+        };
+        let corner = Rect {
+            x0: 0.0,
+            y0: 0.0,
+            x1: 10.0,
+            y1: 10.0,
+        };
         assert!((page.covered_by(&corner) - 0.01).abs() < 1e-6);
     }
 
