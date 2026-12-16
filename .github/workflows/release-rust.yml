@@ -1,0 +1,102 @@
+name: Release Rust
+
+on:
+  push:
+    tags:
+      - 'rust-v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: build (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-14
+            target: aarch64-apple-darwin
+            ext: tar.gz
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            ext: tar.gz
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            ext: zip
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust -> target
+
+      - name: Test
+        working-directory: rust
+        run: cargo test --release
+
+      - name: Build
+        working-directory: rust
+        run: cargo build --release
+
+      - name: Enforce the 25 MB ceiling (REQ-PERF-1)
+        shell: bash
+        working-directory: rust
+        run: |
+          bin=target/release/pdf-to-md
+          [ -f "$bin" ] || bin=target/release/pdf-to-md.exe
+          size=$(stat -c%s "$bin" 2>/dev/null || stat -f%z "$bin")
+          echo "binario: $size bytes"
+          if [ "$size" -gt 26214400 ]; then
+            echo "::error::el binario supera los 25 MB ($size bytes)"
+            exit 1
+          fi
+
+      - name: Package (tar.gz)
+        if: matrix.ext == 'tar.gz'
+        working-directory: rust
+        run: |
+          name=pdf-to-md-rust-${{ github.ref_name }}-${{ matrix.target }}
+          cp target/release/pdf-to-md "$name"
+          tar -czf "$name.tar.gz" "$name"
+          sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"
+          cat "$name.tar.gz.sha256"
+
+      - name: Package (zip)
+        if: matrix.ext == 'zip'
+        working-directory: rust
+        shell: pwsh
+        run: |
+          $name = "pdf-to-md-rust-${{ github.ref_name }}-${{ matrix.target }}"
+          Copy-Item target/release/pdf-to-md.exe "$name.exe"
+          Compress-Archive -Path "$name.exe" -DestinationPath "$name.zip"
+          $hash = (Get-FileHash "$name.zip" -Algorithm SHA256).Hash.ToLower()
+          "$hash  $name.zip" | Out-File -Encoding ascii "$name.zip.sha256"
+          Get-Content "$name.zip.sha256"
+
+      - name: Collect assets
+        working-directory: rust
+        run: |
+          mkdir -p dist
+          cp pdf-to-md-rust-* dist/ || true
+        shell: bash
+
+      - name: Upload the workflow artifact
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: rust-${{ matrix.target }}
+          path: rust/dist/*
+
+      - name: Attach to the draft release
+        if: github.event_name == 'push'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          draft: true
+          files: rust/dist/*
