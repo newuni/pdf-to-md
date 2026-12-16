@@ -4,6 +4,23 @@ The Rust binary takes its own version series (`rust-v*` tags). The Python
 package below is retired: `pdf_to_md/`, `scripts/`, `Dockerfile` and
 `pyproject.toml` are gone, and the Rust pipeline needs no external binary.
 
+## Rust 0.2.0
+
+- `ImageSerializer`: `ir::Image` carries the raster and `md.rs` used to emit
+  `![figura pN-M](#img-M)` without ever writing it, so every link pointed
+  nowhere. `--images-dir` now writes a real PNG per image.
+- `batch` writes each PDF into its own `<stem>/` subdirectory: the deterministic
+  name `fig-p{page}-{id}.png` made two PDFs overwrite each other's images.
+- `unwrap_used` is `deny`, and the 57 call sites in production are gone: literal
+  regexes, mathematical invariants, mutex recovery and `?` in the debug probes.
+- Two panics on malformed PDFs fixed: the `ActualText` postfix was dead code
+  because `end` was never decremented, and `partial_cmp` on a NaN coordinate
+  panicked. Both use `total_cmp` now.
+- `ocrs::recognize` takes `&OcrEngine` instead of `&mut`, so workers can share
+  one engine instead of duplicating the 12,21 MB of weights.
+- Smoke test over the 22 PDFs in `input/`: 22 converted, 0 failed, 326 image
+  links all resolving.
+
 ## Rust 0.1.1
 
 - Cross-platform CI green on macOS, Linux and Windows, with the 25 MB ceiling
