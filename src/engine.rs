@@ -88,19 +88,13 @@ fn page_tables(
         }
         out.push(table);
     }
-    // Las coordenadas vienen del flujo de contenido y pueden ser NaN, así que la
-    // comparación se completa con `Equal` en vez de pánico.
+    // Las coordenadas vienen del flujo de contenido y pueden ser NaN. `total_cmp`
+    // da un orden estricto y total, sin `Option` y sin romper la transitividad.
     out.sort_by(|a, b| {
         a.bbox()
             .0
-            .partial_cmp(&b.bbox().0)
-            .unwrap_or(std::cmp::Ordering::Equal)
-            .then(
-                a.bbox()
-                    .1
-                    .partial_cmp(&b.bbox().1)
-                    .unwrap_or(std::cmp::Ordering::Equal),
-            )
+            .total_cmp(&b.bbox().0)
+            .then(a.bbox().1.total_cmp(&b.bbox().1))
     });
     out
 }

@@ -11,6 +11,12 @@ use super::span::Block;
 use super::text::Char;
 use super::utils::is_white;
 
+/// Orden total de dos claves `(y, x)`: las coordenadas de un PDF pueden ser NaN
+/// y `total_cmp` da un orden estricto sin `Option`.
+fn cmp_xy(a: &(f64, f64), b: &(f64, f64)) -> std::cmp::Ordering {
+    a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1))
+}
+
 /// One corner of a cell, as `bbox_to_corners` lists them.
 type Corner = (f64, f64);
 
@@ -600,7 +606,7 @@ impl Table {
             .map(|w| (w.x0, w.top, w.x1, w.bottom))
             .collect();
         let mut word_tops: Vec<f64> = word_rects.iter().map(|r| r.1).collect();
-        word_tops.sort_by(|a, b| b.partial_cmp(a).unwrap_or(std::cmp::Ordering::Equal));
+        word_tops.sort_by(|a, b| b.total_cmp(a));
         word_tops.dedup();
 
         let mut select: Vec<f64> = Vec::new();
@@ -825,13 +831,11 @@ pub fn cells_to_tables(cells: &[Rect], chars: &[Char]) -> Vec<Vec<Rect>> {
         let key = |t: &Vec<Rect>| {
             t.iter()
                 .map(|c| (c.1, c.0))
-                .min_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal))
+                .min_by(cmp_xy)
                 // La guarda de arriba exige dos celdas, así que el mínimo existe.
                 .unwrap_or_default()
         };
-        key(a)
-            .partial_cmp(&key(b))
-            .unwrap_or(std::cmp::Ordering::Equal)
+        cmp_xy(&key(a), &key(b))
     });
     kept
 }

@@ -46,15 +46,16 @@ impl Placement {
 }
 
 /// Port of the size filters applied to `page.get_image_rects` results.
-/// Orden total de dos claves de `Placement`, con NaN empatado.
+/// Orden total de dos claves de `Placement`.
 ///
-/// Las coordenadas vienen del flujo de contenido y pueden ser NaN, y
-/// `partial_cmp` devuelve `None` con ellas; empatarlas evita el pánico y deja el
-/// orden definido para el resto.
+/// Las coordenadas vienen del flujo de contenido y pueden ser NaN. `total_cmp`
+/// da un orden estricto sin `Option`, y a diferencia de
+/// `partial_cmp().unwrap_or(Equal)` no rompe la transitividad cuando un NaN cae
+/// entre dos flotantes finitos.
 fn cmp_placement(a: &Placement, b: &Placement) -> std::cmp::Ordering {
-    (a.y0, a.x0, a.xref)
-        .partial_cmp(&(b.y0, b.x0, b.xref))
-        .unwrap_or(std::cmp::Ordering::Equal)
+    a.y0.total_cmp(&b.y0)
+        .then(a.x0.total_cmp(&b.x0))
+        .then(a.xref.cmp(&b.xref))
 }
 
 pub fn keep_placement(p: &Placement, page_area: f64) -> bool {
@@ -1100,10 +1101,12 @@ mod tests {
         let normal = placement(10.0, 2);
         let mut sorted = vec![normal.clone(), nan.clone()];
         sorted.sort_by(cmp_placement);
-        // Con NaN la comparación empata en vez de panificar...
-        assert_eq!(cmp_placement(&nan, &normal), std::cmp::Ordering::Equal);
-        assert_eq!(cmp_placement(&normal, &nan), std::cmp::Ordering::Equal);
-        // ...y sin NaN el orden se conserva.
+        // Con NaN el orden sigue siendo total y antisimétrico, que es lo que
+        // exige `driftsort`: `partial_cmp().unwrap_or(Equal)` rompía la
+        // transitividad y `unwrap()` panificaba.
+        assert_ne!(cmp_placement(&nan, &normal), cmp_placement(&normal, &nan));
+        assert_eq!(cmp_placement(&nan, &nan), std::cmp::Ordering::Equal);
+        // Sin NaN el orden se conserva.
         assert_eq!(
             cmp_placement(&normal, &placement(20.0, 3)),
             std::cmp::Ordering::Less
