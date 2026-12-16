@@ -65,8 +65,11 @@ impl ActualText {
         }
 
         // Spot a matching postfix. It is only sent once the middle is done.
+        // Both cursors walk backwards together: `end` marks how much of the
+        // span the prefix and the middle consumed, so `span[end..]` is the
+        // postfix that goes out at the end.
         let mut tail = self.text.len();
-        let end = span.len();
+        let mut end = span.len();
         while end > start {
             let Some(&rune) = self.text.get(tail - 1) else {
                 break;
@@ -74,6 +77,7 @@ impl ActualText {
             if span[end - 1] != rune {
                 break;
             }
+            end -= 1;
             tail -= 1;
         }
 
@@ -173,5 +177,18 @@ mod tests {
         let mut at = ActualText::new("abc".to_string());
         assert_eq!(at.extract(&['a']), vec!['a']);
         assert_eq!(at.rest(), ['b', 'c']);
+    }
+
+    /// La cola del span sobrevive: sólo el medio toma los runas de los metadatos.
+    ///
+    /// `end` nunca se decrementaba, así que `span[end..]` quedaba vacío y el
+    /// ramal de la cola era código muerto: la cola del span se perdía y el
+    /// medio la cubría con `'\0'`.
+    #[test]
+    fn a_matching_postfix_survives() {
+        // "le" sobre un span "xae": la 'e' final coincide con la del span, así
+        // que es cola y no medio.
+        let mut at = ActualText::new("le".to_string());
+        assert_eq!(at.extract(&['x', 'a', 'e']), vec!['l', '\0', 'e']);
     }
 }
