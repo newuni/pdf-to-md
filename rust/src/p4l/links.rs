@@ -60,6 +60,25 @@ pub fn page_links(doc: &Document, page: &Dictionary, height: f64) -> Vec<Link> {
     out
 }
 
+/// The URI whose hot area covers the middle of `bbox`, which is how pymupdf
+/// decides that a span is a link.
+pub fn uri_at(links: &[Link], bbox: Rect) -> Option<String> {
+    let (x0, y0, x1, y1) = bbox;
+    links
+        .iter()
+        .find(|link| {
+            // Es el centro del área caliente del enlace, no el del trozo:
+            // pymupdf mira si el enlace cae dentro del trozo.
+            let hot = link.from;
+            let middle = ((hot.0 + hot.2) / 2.0, (hot.1 + hot.3) / 2.0);
+            x0 <= middle.0
+                && middle.0 <= x1
+                && y0 <= middle.1
+                && middle.1 <= y1
+        })
+        .map(|link| link.uri.clone())
+}
+
 /// The URI of one annotation, from `/URI` or from its action dictionary.
 fn uri_of(doc: &Document, dict: &Dictionary) -> Option<String> {
     let value = match dict.get(b"URI") {

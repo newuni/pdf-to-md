@@ -18,7 +18,7 @@ use lopdf::{Dictionary, Document, Object, ObjectId};
 
 use crate::cleanup;
 use crate::inject::ImageOcrBlock;
-use crate::ocr;
+
 use crate::util;
 
 /// Placement of one embedded image on a page, in page coordinates
@@ -640,6 +640,7 @@ fn resolve_dict_array(o: &Object) -> Option<Vec<f64>> {
 }
 
 /// Raw pixels of one image XObject.
+#[derive(Debug)]
 pub struct RawImage {
     pub width: usize,
     pub height: usize,
@@ -705,22 +706,66 @@ pub fn raw_image(doc: &Document, xref: ObjectId) -> Result<RawImage> {
         bail!("degenerate image size {width}x{height}");
     }
 
+    // `CCITTFaxDecode` lo descodifica este módulo, no `lopdf`: su
+    // `decode_filters` devuelve `Unimplemented` para él. Los filtros previos
+    // en la cadena (normalmente `FlateDecode`) sí los aplica `lopdf`.
+    let filters = stream.filters().unwrap_or_default();
+    let is_fax = |f: &[u8]| matches!(f, b"CCITTFaxDecode" | b"CCF");
+    let fax_at = filters.iter().position(|f| is_fax(f));
+    if filters.iter().any(|f| matches!(*f, b"JBIG2Decode" | b"JBIG2")) {
+        bail!("unsupported filter: JBIG2Decode");
+    }
+
     let bits = dict
         .get(b"BitsPerComponent")
         .ok()
         .and_then(as_f64)
         .unwrap_or(8.0) as usize;
-    if bits != 8 {
+    if bits != 8 && bits != 1 {
         bail!("unsupported bit depth {bits}");
     }
 
     let cs = dict.get(b"ColorSpace").context("/ColorSpace")?;
     let (channels, gray, cmyk, palette) = color_space(doc, cs)?;
 
-    let data = stream
-        .decompressed_content_with_limit(64 * 1024 * 1024)
-        .context("decompressing image stream")?;
-    let expected = width * height * channels;
+    let data = match fax_at {
+        Some(at) if at > 0 => {
+            // Los filtros previos a `CCITTFaxDecode` los descomprime `lopdf`.
+            let prefix = lopdf::Stream {
+                dict: {
+                    let mut d = stream.dict.clone();
+                    d.set(
+                        b"Filter",
+                        lopdf::Object::Array(
+                            filters[..at]
+                                .iter()
+                                .map(|f| lopdf::Object::Name(f.to_vec()))
+                                .collect(),
+                        ),
+                    );
+                    d
+                },
+                content: stream.content.clone(),
+                allows_compression: stream.allows_compression,
+                start_position: stream.start_position,
+            };
+            let input = prefix
+                .decompressed_content_with_limit(64 * 1024 * 1024)
+                .context("decompressing image stream")?;
+            decode_ccitt(dict, width, height, &input)?
+        }
+        Some(_) => decode_ccitt(dict, width, height, &stream.content)?,
+        None => stream
+            .decompressed_content_with_limit(64 * 1024 * 1024)
+            .context("decompressing image stream")?,
+    };
+
+    let expected = if bits == 1 {
+        // Un bit por píxel: el desempaquetado ya deja un byte por píxel.
+        width * height
+    } else {
+        width * height * channels
+    };
     if data.len() < expected {
         bail!(
             "image data too small: {} bytes for {width}x{height}x{channels}",
@@ -731,12 +776,111 @@ pub fn raw_image(doc: &Document, xref: ObjectId) -> Result<RawImage> {
     Ok(RawImage {
         width,
         height,
-        channels,
+        channels: if bits == 1 { 1 } else { channels },
         data: data[..expected].to_vec(),
         palette,
-        gray,
+        gray: gray || bits == 1,
         cmyk,
     })
+}
+
+/// Desempaqueta un stream `CCITTFaxDecode` a un mapa de bits de un byte por
+/// píxel (0 = blanco, 255 = negro), honrando `/DecodeParms` y `/Decode`.
+///
+/// `/DecodeParms` y `/Decode` son la fuente habitual de imágenes invertidas:
+/// `BlackIs1` y el array `/Decode [1 0]` dan la misma inversión, y sin
+/// tratarlos el texto blanco sobre fondo negro llega a `ocrs` ilegible.
+fn decode_ccitt(
+    dict: &lopdf::Dictionary,
+    width: usize,
+    height: usize,
+    input: &[u8],
+) -> Result<Vec<u8>> {
+    let parms = dict.get(b"DecodeParms").ok().and_then(|p| {
+        p.as_dict()
+            .map(ToOwned::to_owned)
+            .ok()
+            .or_else(|| {
+                p.as_array()
+                    .ok()
+                    .and_then(|a| a.first().and_then(|o| o.as_dict().ok().map(ToOwned::to_owned)))
+            })
+    });
+    let parm = parms.as_ref();
+    let get = |key: &str| {
+        parm.and_then(|d| d.get(key.as_bytes()).ok()).and_then(as_f64)
+    };
+
+    // `/BlackIs1` es un booleano, no un número.
+    let black_is_1 = parm
+        .and_then(|d| d.get(b"BlackIs1").ok())
+        .and_then(|o| o.as_bool().ok())
+        .unwrap_or(false);
+    // Un `/K` negativo indica Group 4; el defecto del PDF es `K = 0`, Group 3.
+    let group4 = get("K").map(|k| k < 0.0).unwrap_or(false);
+
+    let columns = get("Columns").unwrap_or(width as f64) as usize;
+    if columns == 0 {
+        bail!("CCITTFax /Columns es cero");
+    }
+
+    let mut lines: Vec<Vec<u8>> = vec![];
+    let mut decode = |transitions: &[u32]| {
+        // Las transiciones empiezan en blanco y alternan. En la convención de
+        // `RawImage`, 255 es blanco y 0 es negro.
+        let mut row = vec![0u8; columns];
+        let mut color = 255u8;
+        let mut at = 0usize;
+        let mut prev = 0u32;
+        for t in transitions {
+            let n = (*t).saturating_sub(prev) as usize;
+            prev = *t;
+            for slot in row.iter_mut().skip(at).take(n) {
+                *slot = color;
+            }
+            at += n;
+            color = if color == 255 { 0 } else { 255 };
+        }
+        lines.push(row);
+    };
+
+    if group4 {
+        fax::decoder::decode_g4(
+            input.iter().copied(),
+            columns as u32,
+            Some(height as u32),
+            &mut decode,
+        )
+        .ok_or_else(|| anyhow::anyhow!("CCITTFax Group 4 no decodificado"))?;
+    } else {
+        fax::decoder::decode_g3(input.iter().copied(), &mut decode);
+    }
+
+    if lines.is_empty() {
+        bail!("CCITTFax sin líneas decodificadas");
+    }
+
+    // `/Decode [1 0]` invierte el mapa de bits, igual que `BlackIs1`.
+    let invert = dict
+        .get(b"Decode")
+        .ok()
+        .and_then(|d| d.as_array().ok().map(ToOwned::to_owned))
+        .map(|a| a.len() == 2 && as_f64(&a[0]) == Some(1.0) && as_f64(&a[1]) == Some(0.0))
+        .unwrap_or(false);
+
+    let mut out: Vec<u8> = Vec::with_capacity(width * height);
+    for row in lines.iter().take(height) {
+        let mut line = row.clone();
+        if black_is_1 || invert {
+            for v in &mut line {
+                *v = if *v == 0 { 255 } else { 0 };
+            }
+        }
+        // Rellena hasta `width` si el último mapa quedó corto.
+        line.resize(width, 0);
+        out.extend_from_slice(&line);
+    }
+    Ok(out)
 }
 
 fn color_space(
@@ -819,19 +963,14 @@ pub fn save_png(path: &Path, rgb: &[u8], width: usize, height: usize) -> Result<
 /// Port of `_extract_image_ocr_blocks`.
 pub fn extract_image_ocr_blocks(
     input_pdf: &str,
-    lang: &str,
+    _lang: &str,
     min_chars: usize,
 ) -> Result<Vec<ImageOcrBlock>> {
-    if util::which("tesseract").is_none() {
-        util::warn("image OCR skipped: missing command 'tesseract'");
-        return Ok(Vec::new());
-    }
-
     let doc = Document::load(input_pdf).context("loading PDF for image OCR")?;
+    let mut engine = crate::ocrs::engine().context("motor OCR (ocrs)")?;
     let pages = doc.get_pages();
     let mut blocks: Vec<ImageOcrBlock> = Vec::new();
     let mut seen_global: HashSet<String> = HashSet::new();
-    let mut png_seq: usize = 0;
 
     for (page_idx, (_, page_id)) in pages.iter().enumerate() {
         let page = doc
@@ -856,43 +995,77 @@ pub fn extract_image_ocr_blocks(
                     continue;
                 }
             };
-            let Some(rgb) = img.to_rgb() else {
-                util::warn("image OCR: unsupported pixel layout");
+            let Some(ocr) = recognize_image(
+                &mut engine,
+                &img,
+                min_chars,
+                &mut seen_global,
+            )? else {
                 continue;
             };
-
-            let png = std::env::temp_dir().join(format!(
-                "pdf-to-md-ocr-{}-{png_seq}.png",
-                std::process::id()
-            ));
-            png_seq += 1;
-            save_png(&png, &rgb, img.width, img.height).context("writing temp PNG")?;
-
-            let text =
-                ocr::ocr_pixmap_with_tesseract(&png.to_string_lossy(), lang, min_chars);
-            std::fs::remove_file(&png).ok();
-
-            if cleanup::alnum_count(&text) < min_chars {
+            if ocr.duplicate {
                 continue;
             }
-            let sig = cleanup::normalize_for_match(&text);
-            let sig: String = sig.chars().take(1200).collect();
-            if sig.len() < min_chars {
-                continue;
-            }
-            if is_duplicate(&sig, &seen_global) {
-                continue;
-            }
-            seen_global.insert(sig);
             blocks.push(ImageOcrBlock {
                 page: page_idx,
                 order: order + 1,
-                text,
+                text: ocr.text,
             });
         }
     }
 
     Ok(blocks)
+}
+
+/// El OCR de una imagen, con la marca de duplicado (REQ-EXT-9).
+pub struct ImageOcr {
+    pub text: String,
+    pub words: Vec<crate::ir::Word>,
+    /// Verdadero si la imagen ya había aparecido en otra página.
+    pub duplicate: bool,
+}
+
+/// OCR de una imagen ya decodificada, con la política de descarte que
+/// comparten la ruta `rag` y el IR: mínimo de caracteres y deduplicación
+/// global por firma.
+///
+/// Devuelve `None` cuando la imagen no rinde texto suficiente; el llamante
+/// decide si eso la descarta (ruta `rag`) o la deja sin bloque OCR (IR).
+pub fn recognize_image(
+    engine: &mut ocrs::OcrEngine,
+    img: &RawImage,
+    min_chars: usize,
+    seen: &mut HashSet<String>,
+) -> Result<Option<ImageOcr>> {
+    let Some(rgb) = img.to_rgb() else {
+        util::warn("image OCR: unsupported pixel layout");
+        return Ok(None);
+    };
+
+    let ocr = crate::ocrs::recognize_rich(
+        engine,
+        &rgb,
+        img.width as u32,
+        img.height as u32,
+    )
+    .context("OCR de la imagen")?;
+
+    if cleanup::alnum_count(&ocr.text) < min_chars {
+        return Ok(None);
+    }
+    let sig = cleanup::normalize_for_match(&ocr.text);
+    let sig: String = sig.chars().take(1200).collect();
+    if sig.len() < min_chars {
+        return Ok(None);
+    }
+    let duplicate = is_duplicate(&sig, seen);
+    seen.insert(sig);
+
+    Ok(Some(ImageOcr {
+        text: ocr.text,
+        words: ocr.words,
+        duplicate,
+    }))
 }
 
 #[cfg(test)]

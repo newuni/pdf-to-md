@@ -69,7 +69,10 @@ fn fmt_drawing(name: &str, pno: usize, d: &Drawing) -> String {
     out
 }
 
+/// Volcado de depuración, no una prueba: sin `DRAWINGS_PDF` no tiene nada
+/// que comparar. `cargo test -- --ignored DRAWINGS_PDF=…` lo ejecuta.
 #[test]
+#[ignore = "requiere DRAWINGS_PDF"]
 fn dump() -> Result<()> {
     let name = std::env::var("DRAWINGS_PDF").context("DRAWINGS_PDF")?;
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))

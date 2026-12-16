@@ -45,30 +45,16 @@ pub fn max_header_id(hdr: &IdentifyHeaders, spans: &[Span]) -> String {
 /// `resolve_links`: the markdown link covering a span, if any link's hot area
 /// middle falls inside it.
 pub fn resolve_links(links: &[Link], span: &Span) -> Option<String> {
-    let bbox = span.bbox;
-    for link in links {
-        let hot = link.from;
-        let middle = ((hot.0 + hot.2) / 2.0, (hot.1 + hot.3) / 2.0);
-        // `middle in bbox`: pymupdf's containment is inclusive.
-        let inside = bbox.0 <= middle.0
-            && middle.0 <= bbox.2
-            && bbox.1 <= middle.1
-            && middle.1 <= bbox.3;
-        if !inside {
-            continue;
-        }
-        let mut uri = link.uri.clone();
-        if std::env::var_os("PDF_TO_MD_RAG_LINKS").is_some() {
-            eprintln!("    hit {:?} {:?}", bbox, link.from);
-        }
-        // Escape the characters that would break the generated markdown.
-        // Python's `hex(ord(c))` keeps the `0x` prefix.
-        for (c, escaped) in [("(", "%0x28"), (")", "%0x29"), ("\n", "%0xa")] {
-            uri = uri.replace(c, escaped);
-        }
-        return Some(format!("[{}]({})", strip(&span.text), uri));
+    let mut uri = super::links::uri_at(links, span.bbox)?;
+    if std::env::var_os("PDF_TO_MD_RAG_LINKS").is_some() {
+        eprintln!("    hit {:?} {:?}", span.bbox, uri);
     }
-    None
+    // Escape the characters that would break the generated markdown.
+    // Python's `hex(ord(c))` keeps the `0x` prefix.
+    for (c, escaped) in [("(", "%0x28"), (")", "%0x29"), ("\n", "%0xa")] {
+        uri = uri.replace(c, escaped);
+    }
+    Some(format!("[{}]({})", strip(&span.text), uri))
 }
 
 /// The per-page state `write_text` reads and updates: the page geometry, the
@@ -914,5 +900,108 @@ mod tests {
         // The hot area sits below the span: no link.
         let below = span(12.0, "text", (0.0, 0.0, 50.0, 5.0));
         assert_eq!(resolve_links(&links, &below), None);
+    }
+}
+/// El Markdown GitHub de una tabla del IR.
+///
+/// Consume `ir::Block::Table` tal cual lo emite `engine::extract`, sin volver
+/// a leer la página: el texto de las celdas ya viene extraído. Reproduce las
+/// reglas de `Table::to_markdown` — nombre vacío `Col{n}`, saltos de línea
+/// como `<br>`, la primera fila omitida cuando la cabecera es interna y la
+/// salida terminada en `\n\n`.
+pub fn ir_table_markdown(table: &crate::ir::Table) -> String {
+    let cols = table.rows.iter().map(|r| r.len()).max().unwrap_or(0);
+    if cols == 0 {
+        return String::new();
+    }
+    let header = table.header.unwrap_or(0).min(table.rows.len());
+
+    let mut out = String::from("|");
+    for (i, cell) in table.rows[header].iter().enumerate() {
+        out += &cell_name(cell, i);
+        out += "|";
+    }
+    out += "\n|";
+    out += &vec!["---"; cols].join("|");
+    out += "|\n";
+
+    for row in &table.rows[header + 1..] {
+        let mut line = String::from("|");
+        for (i, cell) in row.iter().enumerate() {
+            line += &cell.text.replace('\n', "<br>");
+            line += "|";
+            let _ = i;
+        }
+        line += "\n";
+        out += &line;
+    }
+    out + "\n"
+}
+
+/// El nombre de una celda de cabecera: vacío se convierte en `Col{n}`.
+fn cell_name(cell: &crate::ir::Cell, i: usize) -> String {
+    let name = if cell.text.trim().is_empty() {
+        format!("Col{}", i + 1)
+    } else {
+        cell.text.clone()
+    };
+    name.replace('\n', "<br>")
+}
+
+#[cfg(test)]
+mod ir_table_tests {
+    use super::ir_table_markdown;
+    use crate::ir::{Cell, Table};
+
+    fn cell(text: &str) -> Cell {
+        Cell {
+            text: text.into(),
+            bbox: crate::ir::Rect::default(),
+            colspan: 1,
+            rowspan: 1,
+        }
+    }
+
+    #[test]
+    fn an_empty_header_cell_is_named_by_its_position() {
+        let table = Table {
+            rows: vec![vec![cell("Nombre"), cell("")], vec![cell("a"), cell("b")]],
+            header: Some(0),
+        };
+        assert_eq!(
+            ir_table_markdown(&table),
+            "|Nombre|Col2|\n|---|---|\n|a|b|\n\n"
+        );
+    }
+
+    #[test]
+    fn an_internal_header_row_is_skipped() {
+        let table = Table {
+            rows: vec![
+                vec![cell("Cabecera"), cell("Otra")],
+                vec![cell("uno"), cell("dos")],
+            ],
+            header: Some(0),
+        };
+        // La primera fila es la cabecera: sólo sale la segunda.
+        assert_eq!(
+            ir_table_markdown(&table),
+            "|Cabecera|Otra|\n|---|---|\n|uno|dos|\n\n"
+        );
+    }
+
+    #[test]
+    fn a_line_break_inside_a_cell_becomes_a_br() {
+        let table = Table {
+            rows: vec![vec![cell("a"), cell("b")], vec![cell("x\ny"), cell("z")]],
+            header: Some(0),
+        };
+        assert!(ir_table_markdown(&table).contains("|x<br>y|z|"));
+    }
+
+    #[test]
+    fn a_table_without_columns_renders_as_nothing() {
+        let table = Table { rows: vec![], header: Some(0) };
+        assert_eq!(ir_table_markdown(&table), "");
     }
 }

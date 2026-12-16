@@ -3,7 +3,7 @@
 
 mod cli;
 
-use pdf_to_md::{docling, extract, inject, p4l, poppler, util};
+use pdf_to_md::{docling, engine, extract, inject, md, p4l, poppler, util};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
@@ -86,6 +86,14 @@ fn run() -> i32 {
             ref input_pdf,
             ref output_md,
         } => convert_single(&opts, input_pdf, output_md),
+        Command::Ir {
+            ref input_pdf,
+            json: _,
+        } => emit_ir(input_pdf),
+        Command::Md {
+            ref input_pdf,
+            ref output_md,
+        } => emit_md(input_pdf, output_md.as_deref().map(std::path::Path::new)),
         Command::Batch {
             inputs,
             output_dir,
@@ -205,6 +213,83 @@ fn extract_image_ocr_blocks(
     min_chars: usize,
 ) -> Result<Vec<ImageOcrBlock>> {
     extract::extract_image_ocr_blocks(input_pdf, lang, min_chars)
+}
+
+/// Emite el IR de un PDF como JSON (subcomando `ir`).
+fn emit_ir(input_pdf_str: &str) -> i32 {
+    let input_pdf = match resolve_input_path(input_pdf_str) {
+        Ok(p) => p,
+        Err(e) => {
+            util::warn(&format!("{e}"));
+            return 1;
+        }
+    };
+    let doc = match engine::bind(&Path::new(&input_pdf)) {
+        Ok(d) => d,
+        Err(e) => {
+            util::warn(&format!("{e}"));
+            return 1;
+        }
+    };
+    let ir = match engine::extract(&doc) {
+        Ok(ir) => ir,
+        Err(e) => {
+            util::warn(&format!("{e}"));
+            return 1;
+        }
+    };
+    match serde_json::to_string(&ir) {
+        Ok(json) => {
+            println!("{json}");
+            0
+        }
+        Err(e) => {
+            util::warn(&format!("IR a JSON: {e}"));
+            1
+        }
+    }
+}
+
+/// Renderiza el IR a Markdown (subcomando `md`).
+fn emit_md(input_pdf_str: &str, output: Option<&std::path::Path>) -> i32 {
+    let input_pdf = match resolve_input_path(input_pdf_str) {
+        Ok(p) => p,
+        Err(e) => {
+            util::warn(&format!("{e}"));
+            return 1;
+        }
+    };
+    let doc = match engine::bind(&Path::new(&input_pdf)) {
+        Ok(d) => d,
+        Err(e) => {
+            util::warn(&format!("{e}"));
+            return 1;
+        }
+    };
+    let ir = match engine::extract(&doc) {
+        Ok(ir) => ir,
+        Err(e) => {
+            util::warn(&format!("{e}"));
+            return 1;
+        }
+    };
+    let md = md::render(&ir);
+    match output {
+        Some(path) => match util::atomic_write_text(path, &md) {
+            Ok(()) => {
+                println!("Converted '{input_pdf_str}' -> '{}'", path.display());
+                0
+            }
+            Err(e) => {
+                util::warn(&format!("escribiendo {}: {e}", path.display()));
+                1
+            }
+        },
+        None => {
+            print!("{md}");
+            0
+        }
+    }
 }
 
 fn convert_single(

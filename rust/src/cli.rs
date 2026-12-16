@@ -33,7 +33,7 @@ pub struct Args {
         long,
         value_enum,
         env = "PDF_TO_MD_BACKEND",
-        default_value = "poppler",
+        default_value = "pymupdf4llm",
         help = "Backend to use. auto: docling > pymupdf4llm > poppler."
     )]
     pub backend: Backend,
@@ -96,6 +96,21 @@ pub enum Command {
         /// Input PDF path (or filename under ./input/).
         input_pdf: String,
         /// Output Markdown path (default: ./output/<input_stem>.md).
+        output_md: Option<String>,
+    },
+    /// Emit the document IR as JSON (debugging).
+    Ir {
+        /// Input PDF path.
+        input_pdf: String,
+        /// Print the IR as JSON (default).
+        #[arg(long, default_value_t = true)]
+        json: bool,
+    },
+    /// Render Markdown from the IR (the path `convert` will take).
+    Md {
+        /// Input PDF path.
+        input_pdf: String,
+        /// Output Markdown path (default: stdout).
         output_md: Option<String>,
     },
     /// Convert all PDFs found under one or more directories.
@@ -184,7 +199,10 @@ pub fn normalize_argv_for_subcommands(argv: Vec<String>) -> Vec<String> {
         None => return argv,
     };
 
-    if argv[first_pos] == "convert" || argv[first_pos] == "batch" {
+    if matches!(
+        argv[first_pos].as_str(),
+        "convert" | "batch" | "ir" | "md"
+    ) {
         return argv;
     }
 
@@ -237,6 +255,13 @@ mod tests {
         let argv = vec!["batch".to_string(), "input".to_string()];
         let out = normalize_argv_for_subcommands(argv);
         assert_eq!(out, vec!["batch", "input"]);
+    }
+
+    #[test]
+    fn the_ir_subcommand_is_kept() {
+        let argv = vec!["ir".to_string(), "Doc.pdf".to_string()];
+        let out = normalize_argv_for_subcommands(argv);
+        assert_eq!(out, vec!["ir", "Doc.pdf"]);
     }
 
     #[test]

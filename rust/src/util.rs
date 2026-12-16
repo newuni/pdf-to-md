@@ -55,7 +55,7 @@ pub fn atomic_write_text(path: &std::path::Path, text: &str) -> std::io::Result<
 }
 
 /// Run a command capturing stdout, returning decoded output.
-#[allow(dead_code)] // used by the pdfium-based backends (phase 2/3)
+#[allow(dead_code)] // reservado para los backends externos (fase 2/3)
 pub fn run_capture(cmd: &mut Command) -> std::io::Result<String> {
     let out = cmd.output()?;
     Ok(String::from_utf8_lossy(&out.stdout).to_string())
