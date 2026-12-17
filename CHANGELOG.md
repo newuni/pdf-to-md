@@ -4,6 +4,30 @@ The Rust binary takes its own version series (`rust-v*` tags). The Python
 package below is retired: `pdf_to_md/`, `scripts/`, `Dockerfile` and
 `pyproject.toml` are gone, and the Rust pipeline needs no external binary.
 
+## Rust 0.2.1
+
+A patch release for three silent failures found while triaging the `empty_page`
+warnings of the 22-PDF batch. All three dropped content without a trace.
+
+- `DCTDecode` (JPEG): `lopdf` has no JPEG decoder, so `decode_filters` returned
+  `Unimplemented`, `raw_image` failed and `engine.rs` did `continue`. 151
+  references sat in 4 of the input PDFs. They are now decoded with `image` 0.25,
+  already a dependency with the `jpeg` feature.
+- `/Separation`: `color_space` bailed on any array it did not recognise. The 8
+  images of the RISE bluepaper are now resolved through their tint transform,
+  which is evaluated rather than guessed: the sample is ink amount, the opposite
+  of `/DeviceGray` luminance, so treating raw bytes as gray would have inverted
+  every figure.
+- Encrypted PDFs: an owner-only PDF (empty user password) opened fine and yielded
+  zero pages, so `batch` reported `converted=1` with a 0-byte `.md` and exit 0.
+  `engine::bind` now retries with an empty password and only bails when the
+  result still has no pages.
+- An image that cannot be decoded now warns on stderr with its page and object
+  number, once per object instead of once per page. The batch runs clean.
+- `tools/audit_batch.py` read the chunk *after* each page anchor, but `md.rs`
+  emits the anchor at the end of a page's blocks. The 23 `empty_page` warnings
+  were mostly that off-by-one; 2 genuinely blank pages remain.
+
 ## Rust 0.2.0
 
 - `ImageSerializer`: `ir::Image` carries the raster and `md.rs` used to emit
