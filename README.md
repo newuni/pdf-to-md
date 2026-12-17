@@ -29,6 +29,61 @@ The IR is the contract between extraction and rendering: `engine::extract`
 turns a PDF into an `ir::Document` (blocks, tables, images with OCR) and
 `md::render` turns that document into Markdown without re-reading the page.
 
+```text
+PDF  ->  engine::extract  ->  IR (src/ir.rs)  ->  md::render  ->  Markdown
+
+                                    PDF
+                                     |
+                                     v
++--------------------------------------------------------------------------+
+| engine::extract                                                          |
+|                                                                          |
+|  +-------------------------------------+  +---------------------------+  |
+|  | src/engine.rs (547)                 |  | src/extract.rs (1365)     |  |
+|  | builds the IR                       |  | PDF objects: images,      |  |
+|  | on top of p4l                       |  | colour spaces, tints      |  |
+|  +------------------+------------------+  +---------------------------+  |
+|                     |                                                    |
+|                     v                                                    |
+|  +-------------------------------------+                                 |
+|  | src/p4l/ (20 modules, 9379 lines)   |  +---------------------------+  |
+|  | pure Rust port of MuPDF             |  | src/ocrs.rs (184)         |  |
+|  | (content streams)                   |  | the only OCR entry point  |  |
+|  | ----------------------------------- |  | lazy: a text-only PDF     |  |
+|  | table.rs (1699)    edges.rs (751)   |  | never loads the models    |  |
+|  | page.rs  (1315)    font.rs  (741)   |  +---------------------------+  |
+|  | drawings.rs (890)  + 15 more        |                                 |
+|  +-------------------------------------+                                 |
+|                                                                          |
++------------------------------------+-------------------------------------+
+                                     |
+                                     v
+                 +---------------------------------------+
+                 | IR (src/ir.rs)                        |
+                 | the contract between extraction       |
+                 | and rendering                         |
+                 +-------------------+-------------------+
+                                     |
+                                     v
+                 +---------------------------------------+
+                 | md::render (src/md.rs, 883)           |
+                 | renders the IR to Markdown            |
+                 +-------------------+-------------------+
+                                     |
+                                     v
+                                 Markdown
+
++--------------------------------------------------------------------------+
+| Dependencies                                                             |
+|   lopdf (PDF objects)     ocrs + rten (OCR)     fax (CCITT)              |
+|   image (PNG/JPEG)        clap                  serde                    |
++--------------------------------------------------------------------------+
+| Ceilings: binary <= 25 MB  |  no external binaries  |  no network        |
++--------------------------------------------------------------------------+
+```
+
+Line counts are as of `rust-v0.2.3`; the roles do not change with a refactor.
+
 OCR is lazy: a text-only PDF never loads the models, and `--no-image-ocr`
 short-circuits before instantiating the engine.
 
