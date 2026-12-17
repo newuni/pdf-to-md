@@ -12,9 +12,33 @@ import pathlib
 import re
 import subprocess
 import sys
+import tempfile
 import urllib.request
 
 CORPUS = pathlib.Path(__file__).resolve().parent.parent / "corpus"
+
+
+def scan_bitmap(width: int = 800, height: int = 300) -> bytes:
+    """Un PGM P4 determinista que simula una página escaneada.
+
+    Se genera en vez de leerse de `/tmp`: el bitmap era la única entrada del script
+    que vivía fuera del reposorio, así que con un reinicio el corpus dejaba de ser
+    reproducible en un clon nuevo. Determinista para que el segmento JBIG2 salga
+    idéntico entre ejecuciones.
+    """
+    rows = []
+    for y in range(height):
+        row = bytearray()
+        for x in range(width):
+            # Un margen blanco y luego bandas de "texto" cada 14 píxeles, con los
+            # huecos derivados de las coordenadas: sin azar, sin dos ejecuciones
+            # distintas.
+            in_band = 20 < y < height - 20 and (y - 20) % 14 < 9
+            dark = in_band and (x * 7 + y * 13) % 11 < 4
+            row.append(0x00 if dark else 0xFF)
+        rows.append(bytes(row))
+    header = f"P4\n{width} {height}\n255\n".encode()
+    return header + b"".join(rows)
 
 
 def run(cmd, cwd=None):
@@ -134,11 +158,12 @@ def main(remote):
     CORPUS.mkdir(exist_ok=True)
 
     # 1. JBIG2 real: bitmap escaneado codificado con `jbig2 -p`.
-    src = pathlib.Path("/tmp/jbig2-src.pgm")
-    if not src.exists():
-        sys.exit("falta /tmp/jbig2-src.pgm; genera el bitmap escaneado")
-    # `jbig2` sólo abre el fichero con una ruta relativa al directorio de trabajo.
-    seg = run(["jbig2", "-p", src.name], cwd=src.parent)
+    bitmap = scan_bitmap()
+    with tempfile.TemporaryDirectory() as tmp:
+        src = pathlib.Path(tmp) / "scan.pgm"
+        src.write_bytes(bitmap)
+        # `jbig2` sólo abre el fichero con una ruta relativa al directorio de trabajo.
+        seg = run(["jbig2", "-p", src.name], cwd=tmp)
     (CORPUS / "jbig2-escaneo.pdf").write_bytes(jbig2_pdf(seg, pages=2))
     print(f"jbig2-escaneo.pdf  {len(seg)} bytes de segmento")
 
