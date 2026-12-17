@@ -23,7 +23,7 @@ out. No Python at runtime, no external binaries, no network.
 
 ## Budgets
 
-- **≤ 25 MB** for the release binary (`REQ-PERF-1`); currently ~21.1 MB. CI
+- **≤ 25 MB** for the release binary (`REQ-PERF-1`); 21.12 MB as of `rust-v0.2.2`. CI
   enforces it on every run.
 - **Lazy OCR**: a text-only PDF must never load the models. `ocrs::engine()` is
   the only entry point, and `tests/lazy_ocr.rs` asserts it stays unloaded.
