@@ -68,6 +68,56 @@ def jbig2_pdf(seg: bytes, pages: int) -> bytes:
     return bytes(out)
 
 
+def soft_hyphen_pdf() -> bytes:
+    """Un PDF con guiones blandos (U+00AD) y un guion real como contraste.
+
+    Los 22 PDFs reales de `input/` no tienen ni un U+00AD, así que la rama del guion
+    blando en `md.rs` no tenía ningún caso que la exercite.
+
+    El `/ToUnicode` es imprescindible: `lopdf` mapea WinAnsi `0xAD` a
+    `Glyph::hyphen`, no a U+00AD (`encodings/mappings.rs` de lopdf 0.48), así que
+    sólo la ruta del CMap produce un guion blando genuino.
+
+    Dos pares caen en líneas distintas del mismo bloque: `manufac\\xAD` + `turing`
+    debe unirse sin guion siempre, y `multi-` + `plicative` debe quedar partida
+    porque la forma unida no aparece en el documento.
+    """
+    cmap = (
+        b"/CIDInit /ProcSet findresource begin\n"
+        b"12 dict begin\nbegincmap\n"
+        b"/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n"
+        b"1 begincodespacerange\n<00><FF>\nendcodespacerange\n"
+        b"1 beginbfrange\n<20><7E>[<0020>]\nendbfrange\n"
+        b"2 beginbfchar\n<AD><00AD>\n<2E><002E>\nendbfchar\n"
+        b"endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n"
+    )
+    stream = (
+        b"BT /F1 12 Tf 1 0 0 1 72 700 Tm (manufac\\255) Tj "
+        b"1 0 0 1 72 680 Tm (turing) Tj "
+        b"1 0 0 1 72 640 Tm (multi-) Tj "
+        b"1 0 0 1 72 620 Tm (plicative) Tj ET"
+    )
+    out = bytearray(b"%PDF-1.4\n")
+    out += b"1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n"
+    out += b"2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n"
+    out += (
+        b"3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+        b"/Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >> endobj\n"
+    )
+    out += f"4 0 obj << /Length {len(stream)} >>\nstream\n".encode()
+    out += stream
+    out += b"\nendstream\nendobj\n"
+    out += f"6 0 obj << /Length {len(cmap)} >>\nstream\n".encode()
+    out += cmap
+    out += b"\nendstream\nendobj\n"
+    out += (
+        b"5 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica "
+        b"/Encoding /WinAnsiEncoding /ToUnicode 6 0 R >> endobj\n"
+    )
+    out += b"trailer << /Size 7 /Root 1 0 R >>\nstartxref\n0\n%%EOF\n"
+    return bytes(out)
+
+
 REMOTOS = [
     ("arxiv-dos-columnas.pdf", "https://arxiv.org/pdf/1706.03762"),
     ("irs-100-paginas.pdf", "https://www.irs.gov/pub/irs-prior/i1040gi--2023.pdf"),
@@ -104,6 +154,10 @@ def main(remote):
             str(base), str(CORPUS / "user-password.pdf"),
         ])
         print("owner-only.pdf y user-password.pdf")
+
+    # 3. Guiones blandos: la rama de U+00AD en `md.rs` no tenía ningún caso real.
+    (CORPUS / "guion-blando.pdf").write_bytes(soft_hyphen_pdf())
+    print("guion-blando.pdf")
 
     if remote:
         for name, url in REMOTOS:

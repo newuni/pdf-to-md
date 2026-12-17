@@ -34,18 +34,22 @@ short-circuits before instantiating the engine.
 
 ## Constraints
 
-- **≤ 25 MB** for the release binary (`REQ-PERF-1`); currently ~21.8 MB.
+- **≤ 25 MB** for the release binary (`REQ-PERF-1`); 21.12 MB as of `rust-v0.2.3`.
 - No external binaries at runtime; the OCR models ship inside it.
 - Specs under `wiki/specs/` are normative; `wiki/status.md` records what was
   done and with which evidence.
 
-Measured on Apple Silicon, `--release` (`008-performance`):
+Measured on Apple Silicon, `--release` (`008-performance`), as of `rust-v0.2.3`:
 
 | | |
 | --- | --- |
-| Text PDF | 9 pages/s |
+| Text PDF, 114 pages with tables | 4.71 s (24 pages/s), 224 MB RSS |
+| Text PDF, 15 pages | 0.31 s (48 pages/s) |
 | Scanned PDF with OCR | 3 pages/s |
 | Binary startup | ~10 ms |
+
+Throughput depends on the document; the two text figures above are the measured range,
+not a benchmark.
 
 ## Repository Layout
 
@@ -106,6 +110,14 @@ Bulk conversion:
 ```bash
 pdf-to-md batch input --output-dir output --recursive --workers 4
 ```
+
+`--force` overwrites an existing output; it is a global flag, so it must precede the
+subcommand.
+
+A word split by a line break is joined when the whole form exists elsewhere in the
+document, so `ins-\ntructions` renders as `instructions`. The rule is conservative: a
+compound keeps its hyphen (`sequence-aligned`), a path or a URL is never de-hyphenated,
+and a word that appears only split stays split.
 
 ## Security
 
