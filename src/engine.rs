@@ -256,6 +256,9 @@ pub fn extract_with_options(doc: &Document, opts: &ExtractOptions) -> Result<cra
     let mut ocr_engine: Option<ocrs::OcrEngine> = None;
     let mut ocr_loaded = false;
     let mut seen_ocr = std::collections::HashSet::new();
+    // Un mismo XObject se dibuja en varias páginas; avisar una vez por objeto
+    // evita que un logotipo repetido en 200 páginas tape el resto del stderr.
+    let mut warned_images = std::collections::HashSet::new();
     // El histograma de tamaños de fuente se acumula de todas las páginas y
     // los niveles de encabezado se asignan al final, como hace la ruta `rag`.
     let mut sizes = crate::p4l::headers::FontSizes::new();
@@ -378,11 +381,13 @@ pub fn extract_with_options(doc: &Document, opts: &ExtractOptions) -> Result<cra
                 // Un filtro sin soporte (JBIG2Decode, JPXDecode) o un stream roto
                 // no debe desaparecer en silencio: se avisa en stderr.
                 Err(e) => {
-                    eprintln!(
-                        "aviso: imagen sin decodificar en la página {} (objeto {} 0): {e}",
-                        i + 1,
-                        p.xref.0
-                    );
+                    if warned_images.insert(p.xref) {
+                        eprintln!(
+                            "aviso: imagen sin decodificar en la página {} (objeto {} 0): {e}",
+                            i + 1,
+                            p.xref.0
+                        );
+                    }
                     continue;
                 }
             };
