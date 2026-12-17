@@ -5,7 +5,7 @@
 //! página. Hoy vive junto a `p4l::rag` para poder medir la paridad entre
 //! ambos antes de cambiar el backend por defecto.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use crate::ir::{self, BlockKind, Document};
@@ -188,6 +188,7 @@ pub fn render_with<S: ImageSerializer>(
     doc: &Document,
     serializer: &mut S,
 ) -> Result<String, String> {
+    let vocab = Vocab::collect(doc);
     let mut out = String::new();
     for (i, page) in doc.pages.iter().enumerate() {
         for b in &page.blocks {
@@ -197,7 +198,7 @@ pub fn render_with<S: ImageSerializer>(
                     if b.repeated {
                         continue;
                     }
-                    out += &text_block(b);
+                    out += &text_block(b, &vocab);
                 }
                 BlockKind::Table => {
                     if let Some(t) = &b.table {
@@ -227,7 +228,32 @@ pub fn render_with<S: ImageSerializer>(
 
 /// El texto de un bloque: una línea por salto blando (REQ-MD-8), con el
 /// estilo y el enlace de cada trozo.
-fn text_block(b: &ir::Block) -> String {
+fn text_block(b: &ir::Block, vocab: &Vocab) -> String {
+    let lines = group_lines(&b.spans);
+
+    // Una palabra cortada por el salto de línea se une sólo si el vocabulario
+    // del documento lo avala. `joined[i]` es la unión de la línea `i` con la
+    // `i + 1`, y `drop[i + 1]` marca que su primer trozo ya se emitió antes.
+    let mut joined: Vec<Option<Joined>> = (0..lines.len()).map(|_| None).collect();
+    let mut drop = vec![false; lines.len()];
+    for (i, (prev, next)) in lines.iter().zip(lines.iter().skip(1)).enumerate() {
+        let (Some(a), Some(b)) = (prev.last(), next.first()) else {
+            continue;
+        };
+        // Un trozo con enlace no se estira: el texto añadido caería dentro del
+        // `[..](..)` y rompería el enlace.
+        if a.href.is_some() {
+            continue;
+        }
+        if let Some(trim) = vocab.joint(a, b) {
+            joined[i] = Some(Joined {
+                extra: b.text.trim().to_string(),
+                trim,
+            });
+            drop[i + 1] = true;
+        }
+    }
+
     let mut out = String::new();
     let mut prev_hdr: Option<u8> = None;
 
@@ -235,7 +261,12 @@ fn text_block(b: &ir::Block) -> String {
     // se emite una sola vez, con el más prominente (el menor), como hace
     // `max_header_id` en la ruta `rag`. Un título con estilos mixtos no se
     // parte así en varios encabezados.
-    for line in group_lines(&b.spans) {
+    for (i, line) in lines.iter().enumerate() {
+        // Una línea cuyo único trozo se absorbió en la anterior no se emite,
+        // para no dejar un salto en blanco que parta el párrafo en dos.
+        if drop[i] && line.len() <= 1 {
+            continue;
+        }
         let level = line.iter().filter_map(|s| s.header).min().unwrap_or(0);
         if prev_hdr.is_some() && prev_hdr != Some(level) {
             out.push('\n');
@@ -258,8 +289,13 @@ fn text_block(b: &ir::Block) -> String {
         } else {
             prev_hdr = None;
         }
-        for s in line {
-            out += &inline(s);
+        let spans: &[&ir::Span] = if drop[i] { &line[1..] } else { line };
+        for (k, s) in spans.iter().enumerate() {
+            let extra = match (&joined[i], k + 1 == spans.len()) {
+                (Some(j), true) => (j.extra.as_str(), j.trim),
+                _ => ("", false),
+            };
+            out += &inline(s, extra.0, extra.1);
         }
         out.push('\n');
     }
@@ -269,6 +305,130 @@ fn text_block(b: &ir::Block) -> String {
     }
     out.push('\n');
     out
+}
+
+/// La unión de una línea con la siguiente: el texto que se añade y si el guion
+/// que cierra la línea se descarta.
+struct Joined {
+    extra: String,
+    trim: bool,
+}
+
+/// El vocabulario que decide si una palabra cortada por un salto de línea se
+/// une.
+///
+/// Se recoge en una pasada sobre **todo** el documento, no sobre cada bloque: un
+/// corte silábico deja la palabra entera repartida en otros párrafos, encabezados
+/// o tablas, y un vocabulario por bloque perdería casi todos los casos. En el
+/// bluepaper de RISE hay 820 cortes y apenas alguno se reparte dentro del mismo
+/// bloque.
+#[derive(Default)]
+struct Vocab {
+    /// Palabras sin guion, en minúsculas: `instructions`, `multihead`.
+    plain: HashSet<String>,
+    /// Compuestos que ya aparecen con su guion en línea: `sequence-aligned`.
+    hyphen: HashSet<String>,
+}
+
+impl Vocab {
+    fn collect(doc: &Document) -> Self {
+        let mut v = Vocab::default();
+        for page in &doc.pages {
+            for b in &page.blocks {
+                if let Some(t) = &b.text {
+                    v.add(t);
+                }
+                for s in &b.spans {
+                    v.add(&s.text);
+                }
+                if let Some(t) = &b.table {
+                    for row in &t.rows {
+                        for c in row {
+                            v.add(&c.text);
+                        }
+                    }
+                }
+            }
+        }
+        v
+    }
+
+    fn add(&mut self, text: &str) {
+        for token in text.split_whitespace() {
+            let core: String = token
+                .chars()
+                .map(|c| c.to_lowercase().next().unwrap_or(c))
+                .collect();
+            let core = core.trim_matches(|c: char| !c.is_alphabetic() && c != '-');
+            // Un token que acaba en guion es un fragmento de un corte de línea,
+            // no una palabra: no contamina el vocabulario.
+            if core.is_empty() || core.ends_with('-') {
+                continue;
+            }
+            let parts: Vec<&str> = core.split('-').filter(|p| !p.is_empty()).collect();
+            match parts.len() {
+                2 => {
+                    self.hyphen.insert(core.to_owned());
+                    self.plain.insert(parts[0].to_owned() + parts[1]);
+                }
+                1 => {
+                    self.plain.insert(core.to_owned());
+                }
+                _ => {
+                    self.plain.insert(parts.concat());
+                }
+            }
+        }
+    }
+
+    /// Decide si el trozo que cierra `prev` y el que abre `next` son una palabra
+    /// cortada. `true` descarta el guion; `false` lo conserva y sólo quita el
+    /// salto.
+    fn joint(&self, prev: &ir::Span, next: &ir::Span) -> Option<bool> {
+        let tail = prev.text.trim();
+        let soft = tail.ends_with('\u{00AD}');
+        let stripped = tail
+            .strip_suffix('-')
+            .or_else(|| tail.strip_suffix('\u{00AD}'))?;
+        let letters: String = stripped
+            .chars()
+            .rev()
+            .take_while(|c| c.is_alphabetic())
+            .collect();
+        let letters = letters.chars().rev().collect::<String>();
+        // Dos letras como mínimo: `--` y los guiones sueltos no son palabras.
+        if letters.len() < 2 {
+            return None;
+        }
+        let head: String = next
+            .text
+            .trim()
+            .chars()
+            .take_while(|c| c.is_alphabetic())
+            .collect();
+        if head.len() < 2 {
+            return None;
+        }
+        // Un guion blando sólo marca un punto de partición silábica, así que se
+        // une sin guion siempre, sin consultar el vocabulario.
+        if soft {
+            return Some(true);
+        }
+        let token = prev.text.split_whitespace().last()?;
+        // Una ruta, una URL o una flag de CLI no se des-guiona.
+        if token.starts_with('-') || token.chars().any(|c| matches!(c, '/' | ':' | '=' | '@')) {
+            return None;
+        }
+        let (l, h) = (letters.to_lowercase(), head.to_lowercase());
+        // El compuesto manda: `sequence-aligned` conserva su guion.
+        if self.hyphen.contains(&(l.clone() + "-" + &h)) {
+            return Some(false);
+        }
+        if self.plain.contains(&(l + &h)) {
+            return Some(true);
+        }
+        None
+    }
 }
 
 /// Agrupa los trozos por línea, conservando el orden de aparición.
@@ -334,8 +494,10 @@ fn cell_name(cell: &crate::ir::Cell, i: usize) -> String {
     name.replace('\n', "<br>")
 }
 
-/// Un trozo con su estilo y su enlace.
-fn inline(s: &ir::Span) -> String {
+/// Un trozo con su estilo y su enlace, al que se le añade `extra` tras unir una
+/// palabra cortada por el salto de línea. `trim` descarta el guion que cierra el
+/// trozo cuando la forma unida ya existe en el vocabulario.
+fn inline(s: &ir::Span, extra: &str, trim: bool) -> String {
     let mut prefix = String::new();
     let mut suffix: Vec<&str> = vec![];
 
@@ -358,9 +520,16 @@ fn inline(s: &ir::Span) -> String {
     suffix.reverse();
     let suffix: String = suffix.concat();
 
+    let mut body_src = s.text.trim();
+    if trim {
+        body_src = body_src.trim_end_matches(|c| c == '-' || c == '\u{00AD}');
+    }
     let body = match &s.href {
-        Some(uri) => format!("[{}]({})", s.text.trim(), escape_uri(uri)),
-        None => s.text.trim().to_string(),
+        Some(uri) => {
+            let linked = format!("{}{}", body_src, extra);
+            format!("[{}]({})", linked, escape_uri(uri))
+        }
+        None => format!("{}{}", body_src, extra),
     };
     let body = bullet(&body);
     format!("{prefix}{body}{suffix} ")
@@ -437,16 +606,94 @@ mod tests {
 
     /// Renderiza un único bloque, con la normalización de `render` aplicada.
     fn rendered(b: ir::Block) -> String {
-        let doc = ir::Document {
+        rendered_all(vec![b])
+    }
+
+    /// Un documento con esos bloques, para recoger el vocabulario.
+    fn doc_of(blocks: Vec<ir::Block>) -> ir::Document {
+        ir::Document {
             pages: vec![ir::Page {
                 index: 0,
                 size: ir::Rect::default(),
                 rotation: ir::Rotation::Degrees0,
-                blocks: vec![b],
+                blocks,
             }],
             meta: ir::Meta::default(),
-        };
-        render(&doc)
+        }
+    }
+
+    /// Renderiza varios bloques, con la normalización de `render` aplicada.
+    ///
+    /// El vocabulario se recoge de **todo** el documento, así que un test que
+    /// necesite una palabra entera en el vocabulario la aporta como bloque.
+    fn rendered_all(blocks: Vec<ir::Block>) -> String {
+        render(&doc_of(blocks))
+    }
+
+    /// Une el final de una línea con el principio de la siguiente cuando la
+    /// forma unida ya existe en el documento.
+    ///
+    /// Es el caso del Transformer: `(multi-` y `plicative) attention.` son dos
+    /// líneas y el bluepaper de RISE tiene 820 cortes del mismo tipo.
+    #[test]
+    fn a_word_split_by_the_line_break_is_joined_when_the_whole_form_exists() {
+        let split = block(vec![span("(multi-", None, 0), span("plicative)", None, 1)]);
+        let whole = block(vec![span("multiplicative attention", None, 0)]);
+        let md = rendered_all(vec![split, whole]);
+        assert!(md.contains("(multiplicative)"), "sin unión: {md}");
+        assert!(md.contains("attention"), "la palabra no se perdió");
+    }
+
+    /// Un compuesto que ya aparece con su guion conserva el guion y sólo pierde
+    /// el salto.
+    #[test]
+    fn a_compound_keeps_its_hyphen_and_only_loses_the_break() {
+        let split = block(vec![span("sequence-", None, 0), span("aligned", None, 1)]);
+        let whole = block(vec![span("sequence-aligned recurrence", None, 0)]);
+        let md = rendered_all(vec![split, whole]);
+        assert!(md.contains("sequence-aligned"), "sin guion: {md}");
+    }
+
+    /// Un guion blando (U+00AD) se une siempre, sin necesidad de vocabulario.
+    #[test]
+    fn a_soft_hyphen_is_always_joined_without_being_looked_up() {
+        let b = block(vec![
+            span("manufac\u{00AD}", None, 0),
+            span("turing", None, 1),
+        ]);
+        let md = rendered(b);
+        assert!(md.contains("manufacturing"), "sin unir: {md}");
+        assert!(!md.contains('\u{00AD}'), "el guion blando sobrevive");
+    }
+
+    /// Una palabra que no aparece entera en el documento se deja partida: la
+    /// regla es conservadora y no inventa fusiones.
+    #[test]
+    fn an_unknown_split_is_left_intact() {
+        let b = block(vec![span("multi-", None, 0), span("plicative)", None, 1)]);
+        let md = rendered(b);
+        assert!(md.contains("multi-"), "se unió sin aval: {md}");
+    }
+
+    /// Una ruta, una URL o una flag de CLI no se des-guiona.
+    #[test]
+    fn a_path_or_a_flag_is_not_dehyphenated() {
+        let url = block(vec![span("src/main-", None, 0), span("rs", None, 1)]);
+        let md = rendered_all(vec![url, block(vec![span("main.rs", None, 0)])]);
+        assert!(md.contains("src/main-"), "se des-guionó una ruta: {md}");
+    }
+
+    /// Una línea cuyo único trozo se absorbe en la anterior no deja un salto en
+    /// blanco, que partiría el párrafo en dos.
+    #[test]
+    fn a_line_that_empties_itself_leaves_no_blank_line() {
+        let split = block(vec![span("multi-", None, 0), span("head", None, 1)]);
+        let whole = block(vec![span("multi-head attention", None, 0)]);
+        let vocab = Vocab::collect(&doc_of(vec![split.clone(), whole]));
+        // `multi-head` aparece en línea, así que el compuesto manda y sólo se
+        // quita el salto. La línea absorbida no emite un `\n` de más.
+        let md = text_block(&split, &vocab);
+        assert_eq!(md.trim_end(), "multi-head", "una línea, no dos: {md}");
     }
 
     fn image_block_of(id: u32, ocr: Option<&str>) -> ir::Block {
