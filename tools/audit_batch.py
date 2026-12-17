@@ -123,13 +123,15 @@ def audit_markdown(
                 )
             )
 
-    # 2. Páginas vacías inesperadas entre anclas de página
+    # 2. Páginas vacías inesperadas entre anclas de página.
+    # `md.rs:219` emite la ancla AL FINAL de los bloques de su página, así que el
+    # troco que pertenece a la página N va desde la ancla anterior hasta ésta.
     anchors = list(PAGE_ANCHOR_RE.finditer(clean))
     if len(anchors) >= 2:
         for idx, anchor in enumerate(anchors):
             page_num = anchor.group(1) or anchor.group(2) or "?"
-            start = anchor.end()
-            end = anchors[idx + 1].start() if idx + 1 < len(anchors) else len(clean)
+            start = anchors[idx - 1].end() if idx else 0
+            end = anchor.start()
             chunk = clean[start:end]
             has_img = bool(IMG_LINK_RE.search(chunk))
             chunk_chars = len(re.sub(r"\s+", "", chunk))

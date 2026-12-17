@@ -11,7 +11,15 @@ use lopdf::{Dictionary, Document, ObjectId};
 /// Carga el PDF. El motor es `lopdf` + el intérprete propio.
 pub fn bind(path: &Path) -> Result<Document> {
     let bytes = std::fs::read(path).context("no se pudo leer el PDF")?;
-    Document::load_mem(&bytes).context("no se pudo abrir el PDF")
+    let doc = Document::load_mem(&bytes).context("no se pudo abrir el PDF")?;
+    // Un PDF cifrado sin contraseña se abre y devuelve cero páginas: sin esta
+    // comprobación `batch` informaba `converted=1` con un `.md` de 0 bytes.
+    // `encryption_state` sólo se rellena cuando `lopdf` consigue descifrarlo, así
+    // que la señal fiable es la clave `/Encrypt` del trailer.
+    if doc.trailer.get(b"Encrypt").is_ok() && doc.get_pages().is_empty() {
+        anyhow::bail!("el PDF está cifrado y no se pudo descifrar sin contraseña");
+    }
+    Ok(doc)
 }
 
 /// El diccionario de página de un object id.
