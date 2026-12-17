@@ -16,6 +16,27 @@ use anyhow::{bail, Context, Result};
 use lopdf::content::Operation;
 use lopdf::{Dictionary, Document, Object, ObjectId};
 
+/// Reconstruye el stream con sólo los `filters[..at]`, para que `lopdf`
+/// aplique los filtros envolventes y deje el resto al decodificador propio.
+fn prefix_stream(dict: &Dictionary, filters: &[&[u8]], at: usize, content: &[u8]) -> lopdf::Stream {
+    let mut d = dict.clone();
+    d.set(
+        b"Filter",
+        Object::Array(
+            filters[..at]
+                .iter()
+                .map(|f| Object::Name((*f).to_vec()))
+                .collect(),
+        ),
+    );
+    lopdf::Stream {
+        dict: d,
+        content: content.to_vec(),
+        allows_compression: true,
+        start_position: None,
+    }
+}
+
 use crate::cleanup;
 
 use crate::util;
@@ -717,6 +738,35 @@ pub fn raw_image(doc: &Document, xref: ObjectId) -> Result<RawImage> {
         .any(|f| matches!(*f, b"JBIG2Decode" | b"JBIG2"))
     {
         bail!("unsupported filter: JBIG2Decode");
+    }
+
+    // `DCTDecode` (JPEG): `lopdf` no lo descodifica y su `decode_filters`
+    // devuelve `Unimplemented`, así que sin esta rama la figura se perdía en
+    // silencio. `image` ya está en las dependencias con la feature `jpeg`.
+    let is_dct = |f: &[u8]| matches!(f, b"DCTDecode" | b"DCT");
+    if let Some(at) = filters.iter().position(|f| is_dct(f)) {
+        // Sin filtros envolventes el stream ya son los bytes del JPEG; `/Filter []`
+        // vacío no lo aceptaría `lopdf`.
+        let jpeg = if at == 0 {
+            stream.content.clone()
+        } else {
+            prefix_stream(&stream.dict, &filters, at, &stream.content)
+                .decompressed_content_with_limit(64 * 1024 * 1024)
+                .context("descomprimando los filtros previos a DCTDecode")?
+        };
+        let img = image::load_from_memory(&jpeg).context("decodificando el JPEG")?;
+        let gray = img.color() == image::ColorType::L8;
+        let data = img.to_rgb8().into_raw();
+        return Ok(RawImage {
+            width: img.width() as usize,
+            height: img.height() as usize,
+            // El JPEG ya llega como píxeles: ni `bits` ni `/ColorSpace` aplican.
+            channels: 3,
+            data,
+            palette: None,
+            gray,
+            cmyk: false,
+        });
     }
 
     let bits = dict

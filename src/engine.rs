@@ -373,8 +373,18 @@ pub fn extract_with_options(doc: &Document, opts: &ExtractOptions) -> Result<cra
             .iter()
             .enumerate()
         {
-            let Ok(raw) = crate::extract::raw_image(doc, p.xref) else {
-                continue;
+            let raw = match crate::extract::raw_image(doc, p.xref) {
+                Ok(raw) => raw,
+                // Un filtro sin soporte (JBIG2Decode, JPXDecode) o un stream roto
+                // no debe desaparecer en silencio: se avisa en stderr.
+                Err(e) => {
+                    eprintln!(
+                        "aviso: imagen sin decodificar en la página {} (objeto {} 0): {e}",
+                        i + 1,
+                        p.xref.0
+                    );
+                    continue;
+                }
             };
             let Some(rgb) = raw.to_rgb() else { continue };
             // La misma política de descarte que la ruta `rag`: tamaño mínimo y
