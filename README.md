@@ -39,7 +39,18 @@ short-circuits before instantiating the engine.
 - Specs under `wiki/specs/` are normative; `wiki/status.md` records what was
   done and with which evidence.
 
-Measured on Apple Silicon, `--release` (`008-performance`), as of `rust-v0.2.3`:
+### Known limits
+
+- `ocrs` omits roughly 1.8 % of accented letters and `ñ` in Spanish scans
+  (`REQ-VAL-5`, `tools/val5.py`); a downstream LLM usually reconstructs them.
+- An unsupported filter (`JBIG2Decode`, `JPXDecode`) or an unknown colour space
+  (`/DeviceN`) warns on stderr, deduplicated per xref, instead of failing silently.
+- `/Encrypt`: an owner-only password still converts; a user password fails with
+  exit code 1.
+
+Measured on Apple Silicon (arm64), `--release` (`008-performance`), as of `rust-v0.2.3`.
+The two text figures are digital PDFs without OCR; expect the scanned row, not the text
+row, when the models load:
 
 | | |
 | --- | --- |
@@ -111,8 +122,12 @@ Bulk conversion:
 pdf-to-md batch input --output-dir output --recursive --workers 4
 ```
 
-`--force` overwrites an existing output; it is a global flag, so it must precede the
-subcommand.
+`--force` overwrites an existing output. It is a global flag, so it precedes the
+subcommand:
+
+```bash
+pdf-to-md --force batch input --output-dir output --recursive
+```
 
 A word split by a line break is joined when the whole form exists elsewhere in the
 document, so `ins-\ntructions` renders as `instructions`. The rule is conservative: a
