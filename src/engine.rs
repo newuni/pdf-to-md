@@ -14,10 +14,20 @@ pub fn bind(path: &Path) -> Result<Document> {
     let doc = Document::load_mem(&bytes).context("no se pudo abrir el PDF")?;
     // Un PDF cifrado sin contraseña se abre y devuelve cero páginas: sin esta
     // comprobación `batch` informaba `converted=1` con un `.md` de 0 bytes.
-    // `encryption_state` sólo se rellena cuando `lopdf` consigue descifrarlo, así
-    // que la señal fiable es la clave `/Encrypt` del trailer.
-    if doc.trailer.get(b"Encrypt").is_ok() && doc.get_pages().is_empty() {
-        anyhow::bail!("el PDF está cifrado y no se pudo descifrar sin contraseña");
+    //
+    // En pliegos y documentos firmados es habitual el cifrado de sólo propietario
+    // con contraseña de usuario vacía, y esos sí deben abrirse. Por eso la rama
+    // intermedia reintenta con "" antes de darse por vencido.
+    if doc.trailer.get(b"Encrypt").is_ok() && doc.encryption_state.is_none() {
+        let decrypted =
+            Document::load_mem_with_options(&bytes, lopdf::LoadOptions::with_password(""))
+                .context("el PDF está cifrado y no se pudo descifrar sin contraseña")?;
+        // Un /Encrypt que no se descifra deja cero páginas; ése es el caso que
+        // hay que reportar, no el de sólo propietario.
+        if decrypted.get_pages().is_empty() {
+            anyhow::bail!("el PDF está cifrado y no se pudo descifrar sin contraseña");
+        }
+        return Ok(decrypted);
     }
     Ok(doc)
 }
