@@ -653,6 +653,11 @@ pub fn page_height(page: &Dictionary) -> f64 {
     }
 }
 
+/// Los números de una entrada del diccionario, sin resolver referencias.
+fn numbers(dict: &Dictionary, key: &[u8]) -> Option<Vec<f64>> {
+    resolve_dict_array(dict.get(key).ok()?)
+}
+
 fn resolve_dict_array(o: &Object) -> Option<Vec<f64>> {
     match o {
         Object::Array(a) => a.iter().map(as_f64).collect(),
@@ -779,7 +784,7 @@ pub fn raw_image(doc: &Document, xref: ObjectId) -> Result<RawImage> {
     }
 
     let cs = dict.get(b"ColorSpace").context("/ColorSpace")?;
-    let (channels, gray, cmyk, palette) = color_space(doc, cs)?;
+    let (channels, gray, cmyk, palette, tint) = color_space(doc, cs)?;
 
     let data = match fax_at {
         Some(at) if at > 0 => {
@@ -813,18 +818,39 @@ pub fn raw_image(doc: &Document, xref: ObjectId) -> Result<RawImage> {
             .context("decompressing image stream")?,
     };
 
-    let expected = if bits == 1 {
-        // Un bit por píxel: el desempaquetado ya deja un byte por píxel.
-        width * height
-    } else {
-        width * height * channels
+    // Un `/Separation` deja un byte de tinta por píxel; la transformación de
+    // tinte es la que produce los canales de dispositivo.
+    let (expected, data) = match &tint {
+        Some(t) => {
+            let n = width * height;
+            if data.len() < n {
+                bail!(
+                    "image data too small: {} bytes for {width}x{height}",
+                    data.len()
+                );
+            }
+            let mut out = Vec::with_capacity(n * t.outs());
+            for px in data[..n].chunks(1) {
+                out.extend_from_slice(&t.apply(px));
+            }
+            (n * t.outs(), out)
+        }
+        None => {
+            let n = if bits == 1 {
+                // Un bit por píxel: el desempaquetado ya deja un byte por píxel.
+                width * height
+            } else {
+                width * height * channels
+            };
+            if data.len() < n {
+                bail!(
+                    "image data too small: {} bytes for {width}x{height}x{channels}",
+                    data.len()
+                );
+            }
+            (n, data.clone())
+        }
     };
-    if data.len() < expected {
-        bail!(
-            "image data too small: {} bytes for {width}x{height}x{channels}",
-            data.len()
-        );
-    }
 
     Ok(RawImage {
         width,
@@ -935,13 +961,101 @@ fn decode_ccitt(
     Ok(out)
 }
 
-fn color_space(doc: &Document, cs: &Object) -> Result<(usize, bool, bool, Option<Vec<u8>>)> {
+/// Transformación de tinte de un espacio `/Separation`: de un canal de tinta a
+/// N canales de dispositivo.
+///
+/// La muestra es cantidad de tinta, `1.0` = tinta plena, que es lo contrario de
+/// la luminancia de `/DeviceGray`. Por eso hay que evaluar la transformación y no
+/// tratar los bytes crudos como grises: sin ello la figura sale en negativo.
+#[derive(Clone)]
+enum Tint {
+    /// `/FunctionType 0`: `size` muestras de `outs` bytes cada una.
+    Sampled {
+        size: usize,
+        outs: usize,
+        table: Vec<u8>,
+    },
+    /// `/FunctionType 2` con `N = 1`: interpolación lineal entre `c0` y `c1`.
+    Linear { c0: Vec<f64>, c1: Vec<f64> },
+}
+
+impl Tint {
+    /// Convierte un píxel de tinta en un píxel de dispositivo.
+    fn apply(&self, ink: &[u8]) -> Vec<u8> {
+        let x = (ink.first().copied().unwrap_or(0) as f64 / 255.0).clamp(0.0, 1.0);
+        match self {
+            Self::Sampled { size, outs, table } => {
+                let idx = (x * (*size - 1) as f64).round() as usize;
+                let start = idx.min(*size - 1) * *outs;
+                (0..*outs)
+                    .map(|i| table.get(start + i).copied().unwrap_or(0))
+                    .collect()
+            }
+            Self::Linear { c0, c1 } => (0..c0.len().min(c1.len()))
+                .map(|i| ((c0[i] + x * (c1[i] - c0[i])).clamp(0.0, 1.0) * 255.0).round() as u8)
+                .collect(),
+        }
+    }
+
+    /// Cuántos canales de dispositivo produce.
+    fn outs(&self) -> usize {
+        match self {
+            Self::Sampled { outs, .. } => *outs,
+            Self::Linear { c0, .. } => c0.len(),
+        }
+    }
+}
+
+/// Lee la transformación de tinte de un `/Separation`.
+///
+/// `/FunctionType 0` (muestreada) y el `2` con `N = 1` son los dos casos que
+/// aparecen en pliegos reales; el resto cae al aviso de stderr en vez de adivinar
+/// una inversión y emitir un PNG erróneo en silencio.
+fn tint_transform(obj: &Object) -> Result<Tint> {
+    let stream = obj.as_stream().context("tint transform")?;
+    let dict = &stream.dict;
+    let ftype = dict.get(b"FunctionType").context("/FunctionType")?;
+    let ftype = as_f64(ftype).unwrap_or(0.0) as usize;
+    let range = numbers(dict, b"Range").unwrap_or_else(|| vec![0.0; 2 * 3]);
+    let outs = range.len() / 2;
+    let content = stream
+        .decompressed_content_with_limit(1 << 20)
+        .context("decoding the tint transform")?;
+
+    match ftype {
+        0 => {
+            let size = numbers(dict, b"Size")
+                .and_then(|mut s| s.drain(..).next())
+                .filter(|n| *n >= 1.0)
+                .unwrap_or(1.0) as usize;
+            Ok(Tint::Sampled {
+                size,
+                outs,
+                table: content.clone(),
+            })
+        }
+        2 => {
+            let c0 = numbers(dict, b"C0").unwrap_or_default();
+            let c1 = numbers(dict, b"C1").unwrap_or_default();
+            if c0.is_empty() || c1.is_empty() {
+                bail!("FunctionType 2 sin /C0 ni /C1");
+            }
+            Ok(Tint::Linear { c0, c1 })
+        }
+        _ => bail!("unsupported tint transform: FunctionType {ftype}"),
+    }
+}
+
+fn color_space(
+    doc: &Document,
+    cs: &Object,
+) -> Result<(usize, bool, bool, Option<Vec<u8>>, Option<Tint>)> {
     let resolved = resolve(doc, cs).context("colour space")?;
     match resolved {
-        Object::Name(n) if n == b"DeviceGray" => Ok((1, true, false, None)),
-        Object::Name(n) if n == b"DeviceRGB" => Ok((3, false, false, None)),
-        Object::Name(n) if n == b"DeviceCMYK" => Ok((4, false, true, None)),
-        Object::Name(n) if n == b"Indexed" => Ok((1, false, false, None)),
+        Object::Name(n) if n == b"DeviceGray" => Ok((1, true, false, None, None)),
+        Object::Name(n) if n == b"DeviceRGB" => Ok((3, false, false, None, None)),
+        Object::Name(n) if n == b"DeviceCMYK" => Ok((4, false, true, None, None)),
+        Object::Name(n) if n == b"Indexed" => Ok((1, false, false, None, None)),
         Object::Array(_) => {
             let arr = match resolved {
                 Object::Array(a) => a,
@@ -954,6 +1068,7 @@ fn color_space(doc: &Document, cs: &Object) -> Result<(usize, bool, bool, Option
             match name.as_deref() {
                 Some(b"Indexed") => indexed_color_space(doc, arr),
                 Some(b"ICCBased") => icc_based_color_space(doc, arr),
+                Some(b"Separation") => separation_color_space(doc, arr),
                 _ => bail!("unsupported colour space array"),
             }
         }
@@ -961,10 +1076,30 @@ fn color_space(doc: &Document, cs: &Object) -> Result<(usize, bool, bool, Option
     }
 }
 
+/// `/Separation name alternateSpace tintTransform`.
+///
+/// El píxel de entrada es un único canal de tinta; los canales de salida los
+/// decide la transformación, no el espacio alternativo. Éste sólo se resuelve
+/// para descartar una referencia rota.
+fn separation_color_space(
+    doc: &Document,
+    arr: &[Object],
+) -> Result<(usize, bool, bool, Option<Vec<u8>>, Option<Tint>)> {
+    // El nombre del separador ocupa `arr[0]`, así que el alternativo es `arr[2]`
+    // y la transformación `arr[3]`.
+    let alt = arr.get(2).context("/alternateSpace")?;
+    color_space(doc, alt)?.0;
+    let transform =
+        resolve(doc, arr.get(3).context("/tintTransform")?).context("/tintTransform")?;
+    let tint = tint_transform(transform)?;
+    let outs = tint.outs();
+    Ok((outs, false, false, None, Some(tint)))
+}
+
 fn indexed_color_space(
     doc: &Document,
     arr: &[Object],
-) -> Result<(usize, bool, bool, Option<Vec<u8>>)> {
+) -> Result<(usize, bool, bool, Option<Vec<u8>>, Option<Tint>)> {
     let _ = doc;
     let pal = arr.get(2).and_then(|o| match o {
         Object::Array(a) => {
@@ -973,13 +1108,13 @@ fn indexed_color_space(
         }
         _ => None,
     });
-    Ok((1, false, false, pal))
+    Ok((1, false, false, pal, None))
 }
 
 fn icc_based_color_space(
     doc: &Document,
     arr: &[Object],
-) -> Result<(usize, bool, bool, Option<Vec<u8>>)> {
+) -> Result<(usize, bool, bool, Option<Vec<u8>>, Option<Tint>)> {
     let alt = arr.get(1).and_then(|o| match o {
         Object::Reference(id) => Some(*id),
         _ => None,
@@ -995,7 +1130,7 @@ fn icc_based_color_space(
         },
         None => 3,
     };
-    Ok((channels, false, false, None))
+    Ok((channels, false, false, None, None))
 }
 
 /// Write RGB8 pixels to a PNG file (tesseract reads it back).
