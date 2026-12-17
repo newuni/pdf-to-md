@@ -20,7 +20,8 @@ use super::drawings::{Collector, Drawing, Kind};
 use super::font::Font;
 use super::text::{expansion, pre_translate, Stext};
 use crate::extract::{
-    colorspace_names, extgstate_names, font_names, multiply_pub, page_operations, xobject_names,
+    colorspace_names, extgstate_names, font_names, multiply_pub, page_operations, push_stream_ops,
+    xobject_names,
 };
 
 /// Form XObject nesting limit, mirroring MuPDF's own guard.
@@ -466,8 +467,13 @@ fn run<'d>(
                 let Some(obj) = doc.get_object(*id).ok() else {
                     continue;
                 };
-                let Some(dict) = obj.as_dict().ok() else {
-                    continue;
+                // Un Form XObject se escribe como stream: el dict del stream *es* su
+                // diccionario. `as_dict` sólo casa `Object::Dictionary`, así que sin
+                // esta rama todo Form XObject se saltaba y su texto desaparecía.
+                let dict = match obj {
+                    Object::Stream(s) => &s.dict,
+                    Object::Dictionary(d) => d,
+                    _ => continue,
                 };
                 if dict.get(b"Subtype").and_then(|o| o.as_name()).ok() != Some(b"Form") {
                     continue;
@@ -485,7 +491,22 @@ fn run<'d>(
                     colorspace_names(doc, dict).into_iter().collect();
                 let nested_eg: HashMap<String, ObjectId> =
                     extgstate_names(doc, dict).into_iter().collect();
-                if let Ok(ops) = stream_ops(doc, dict) {
+                // Un Form XObject es casi siempre un stream, y `stream_ops` sólo leía la
+                // forma con `/Contents` en el dict. Los 74 Form XObjects de los 22 PDFs
+                // reales son streams, así que sin esta rama ninguno se recorría.
+                let mut ops: Vec<Operation> = Vec::new();
+                let readable = match obj {
+                    Object::Stream(_) => push_stream_ops(doc, *id, &mut ops).is_ok(),
+                    Object::Dictionary(_) => match stream_ops(doc, dict) {
+                        Ok(o) => {
+                            ops = o;
+                            true
+                        }
+                        Err(_) => false,
+                    },
+                    _ => false,
+                };
+                if readable {
                     run(
                         doc,
                         &ops,
@@ -1148,6 +1169,59 @@ mod tests {
     use super::*;
     use lopdf::Stream;
 
+    /// Un documento de una página cuyo texto vive dentro de un Form XObject.
+    ///
+    /// El Form es un **stream**, que es como lo escriben los productores reales: los 74
+    /// Form XObjects de los 22 PDFs de `input/` son streams y ninguno lleva `/Contents`
+    /// en el dict.
+    fn form_xobject(content: &str, form: &str) -> Stext {
+        let mut doc = Document::new();
+        let stream = Stream::new(Dictionary::new(), content.as_bytes().to_vec());
+        let content_id = doc.add_object(stream);
+        let form_stream = Stream::new(
+            Dictionary::from_iter([(b"Subtype".to_vec(), Object::Name(b"Form".to_vec()))]),
+            form.as_bytes().to_vec(),
+        );
+        let form_id = doc.add_object(form_stream);
+        let mut font = Dictionary::new();
+        font.set(b"Type", Object::Name(b"Font".to_vec()));
+        font.set(b"Subtype", Object::Name(b"Type1".to_vec()));
+        font.set(b"BaseFont", Object::Name(b"Helvetica".to_vec()));
+        let font_id = doc.add_object(font);
+        let mut form_res = Dictionary::new();
+        form_res.set(
+            b"Font",
+            Dictionary::from_iter([(b"F1".to_vec(), Object::Reference(font_id))]),
+        );
+        let form_res_id = doc.add_object(form_res);
+        // El dict del stream del Form lleva los recursos, como hace un productor real.
+        if let Object::Stream(s) = doc.get_object_mut(form_id).expect("form object") {
+            s.dict.set(b"Resources", Object::Reference(form_res_id));
+        }
+        let mut resources = Dictionary::new();
+        resources.set(
+            b"XObject",
+            Dictionary::from_iter([(b"Seal".to_vec(), Object::Reference(form_id))]),
+        );
+        let resources_id = doc.add_object(resources);
+        let mut page = Dictionary::new();
+        page.set(
+            b"MediaBox",
+            Object::Array(vec![
+                Object::Integer(0),
+                Object::Integer(0),
+                Object::Integer(612),
+                Object::Integer(792),
+            ]),
+        );
+        page.set(b"Contents", Object::Reference(content_id));
+        page.set(b"Resources", Object::Reference(resources_id));
+        let page_id = doc.add_object(page);
+        let obj = doc.get_object(page_id).expect("page object");
+        let page = obj.as_dict().expect("page dict");
+        extract_text(&doc, page).expect("extract")
+    }
+
     /// A minimal one-page document with a Type1 font and no `/Encoding`.
     fn extract(content: &str) -> Stext {
         let mut doc = Document::new();
@@ -1257,6 +1331,18 @@ mod tests {
         for (_, flags) in &chars {
             assert!(flags & 16 != 0, "mode 0 must mark FILLED");
         }
+    }
+
+    /// El texto de un Form XObject escrito como stream se extrae.
+    ///
+    /// `stream_ops` sólo leía la forma con `/Contents` en el dict, así que un Form
+    /// XObject normal se saltaba entero. En el RISE eso dejaba fuera el encabezado de
+    /// siete páginas, que vivía sólo dentro del Form.
+    #[test]
+    fn a_form_xobject_written_as_a_stream_is_walked() {
+        let stext = form_xobject("q /Seal Do Q", "BT /F1 12 Tf 72 720 Td (SELLO) Tj ET");
+        let text: String = chars(&stext).iter().map(|(c, _)| *c).collect();
+        assert_eq!(text, "SELLO", "el texto del Form desaparecía");
     }
 
     #[test]
