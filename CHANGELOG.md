@@ -4,6 +4,18 @@ The Rust binary takes its own version series (`rust-v*` tags). The Python
 package below is retired: `pdf_to_md/`, `scripts/`, `Dockerfile` and
 `pyproject.toml` are gone, and the Rust pipeline needs no external binary.
 
+## Rust 0.2.2
+
+- `/Widths` as a reference: `numbers` read it without following the reference, so a
+  font that stores the array in a separate object (`/Widths 345 0 R`, as the arXiv
+  subsets do) got an empty table and **every** glyph advanced 1.0 em. In the
+  Transformer that made `i`, `l`, `d` and `a` all advance the same 9.7634 pt, which
+  descalibrated every spacing threshold in the document.
+- The same flat advance was what split `We employ` into `W e employ` and
+  `transduction` into `transduc tion`, so the glyph-loss and kerning issues turned out
+  to share one cause.
+- 61 of 4381 words diverged from `pdftotext` on the Transformer; now 22 of 4365.
+
 ## Rust 0.2.1
 
 A patch release for three silent failures found while triaging the `empty_page`
