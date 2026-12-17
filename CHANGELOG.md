@@ -4,6 +4,22 @@ The Rust binary takes its own version series (`rust-v*` tags). The Python
 package below is retired: `pdf_to_md/`, `scripts/`, `Dockerfile` and
 `pyproject.toml` are gone, and the Rust pipeline needs no external binary.
 
+## Rust 0.2.3
+
+- A word split by a line break is joined when the whole form exists in the document. A
+  syllabic cut left `instructions` rendered as `ins-\ntructions`, which hurts grep,
+  embeddings and BM25 alike.
+- The vocabulary is collected over the whole document, not per block: a cut leaves the
+  whole word scattered across other paragraphs, headers and tables, and a per-block
+  vocabulary would miss almost all of them.
+- The compound set is consulted first, so `sequence-aligned` keeps its hyphen and only
+  loses the break; the unhyphenated set comes second, so `multi-plicative` becomes
+  `multiplicative`. That order is what keeps legitimate compounds intact.
+- A soft hyphen (U+00AD) is always joined without the hyphen, since it only ever marks a
+  syllable partition and never a lexical compound.
+- 820 cuts in the RISE bluepaper down to 174; the rest are the unique-appearance cases
+  the conservative rule is meant to leave alone.
+
 ## Rust 0.2.2
 
 - `/Widths` as a reference: `numbers` read it without following the reference, so a

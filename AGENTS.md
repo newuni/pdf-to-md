@@ -67,8 +67,8 @@ Rules the toolchain can check live in the toolchain, not in the prompt:
   `message.level == "warning"`.
 - `unsafe_code = "forbid"` is the one hard lint: the crate uses no `unsafe`.
 
-Reference figures as of `rust-v0.2.2` (2026-12-17), so a normal drift is not read as
-a regression: 186 lib tests, 218 across every binary, 517 clippy warnings, 21.12 MB.
+Reference figures as of `rust-v0.2.3` (2026-12-17), so a normal drift is not read as
+a regression: 192 lib tests, 224 across every binary, 517 clippy warnings, 21.12 MB.
 The top lints are `map_unwrap_or` (47), `manual_midpoint` (36) and `float_cmp` (36);
 `unwrap_used` no longer appears among them.
 
