@@ -178,8 +178,8 @@ fn code_bytes(composite: bool) -> usize {
 fn metrics(doc: &Document, dict: &Dictionary, type3: bool) -> (f32, f32) {
     let descriptor = font_descriptor(doc, dict);
     if type3 {
-        if let Some(b) = numbers(dict, b"FontBBox").filter(|b| b.len() == 4) {
-            let m = numbers(dict, b"FontMatrix")
+        if let Some(b) = numbers(doc, dict, b"FontBBox").filter(|b| b.len() == 4) {
+            let m = numbers(doc, dict, b"FontMatrix")
                 .map(|m| [m[0], m[1], m[2], m[3], m[4], m[5]])
                 .unwrap_or([1.0; 6]);
             // `fz_transform_rect` normalises, and plenty of producers write a
@@ -322,12 +322,14 @@ fn advance_widths(doc: &Document, dict: &Dictionary, type3: bool) -> (Vec<(u32, 
     }
 
     let scale = if type3 {
-        numbers(dict, b"FontMatrix").map(|m| m[0]).unwrap_or(1.0)
+        numbers(doc, dict, b"FontMatrix")
+            .map(|m| m[0])
+            .unwrap_or(1.0)
     } else {
         0.001
     };
     let first_char = scalar(dict, b"FirstChar").map(|n| n as u32).unwrap_or(0);
-    let widths = numbers(dict, b"Widths").unwrap_or_default();
+    let widths = numbers(doc, dict, b"Widths").unwrap_or_default();
     let default = font_descriptor(doc, dict)
         .and_then(|d| d.as_dict().ok())
         .and_then(|d| scalar(d, b"MissingWidth"))
@@ -393,9 +395,9 @@ fn scalar_ref(doc: &Document, dict: &Dictionary, key: &[u8]) -> Option<f64> {
     number(resolved(doc, dict, key)?)
 }
 
-/// One dictionary entry read as a list of numbers.
-fn numbers(dict: &Dictionary, key: &[u8]) -> Option<Vec<f64>> {
-    array_of_numbers(dict.get(key).ok()?)
+/// One dictionary entry read as a list of numbers, reference followed.
+fn numbers(doc: &Document, dict: &Dictionary, key: &[u8]) -> Option<Vec<f64>> {
+    array_of_numbers(resolved(doc, dict, key)?)
 }
 
 /// One PDF number, as MuPDF reads it: a 32-bit float.
@@ -700,5 +702,40 @@ mod simple_encoding_tests {
         let font = Font::load(&doc, obj, id).expect("font");
         assert_eq!(font.code_bytes, 1);
         assert_eq!(font.codes(&[0x22, 0x22]).len(), 2);
+    }
+
+    /// Un `/Widths` que es una referencia debe leerse.
+    ///
+    /// Las fuentes de arXiv guardan el array en un objeto aparte
+    /// (`/Widths 345 0 R`). `numbers` no seguía la referencia, así que la tabla
+    /// quedaba vacía y **todo** glifo avanzaba 1,0 em: en el Transformer eso
+    /// daba 9,7634 pt para `i`, `l`, `d` y `a` por igual, y descalibraba los
+    /// umbrales de espacio de todo el documento.
+    #[test]
+    fn a_widths_reference_is_followed() {
+        let mut doc = Document::with_version("1.7");
+        let widths = doc.add_object(Object::Array(vec![
+            Object::Integer(556),
+            Object::Integer(278),
+        ]));
+
+        let mut dict = Dictionary::new();
+        dict.set(b"Type", Object::Name(b"Font".to_vec()));
+        dict.set(b"Subtype", Object::Name(b"Type1".to_vec()));
+        dict.set(b"BaseFont", Object::Name(b"AAAAAC+NimbusRom".to_vec()));
+        dict.set(b"FirstChar", Object::Integer(65));
+        dict.set(b"Widths", Object::Reference(widths));
+        let id = doc.add_object(dict);
+
+        let obj = doc.get_object(id).expect("font object");
+        let font = Font::load(&doc, obj, id).expect("font");
+
+        assert_eq!(
+            font.advance(65),
+            0.556,
+            "la anchura referenciada, no 1,0 em"
+        );
+        assert_eq!(font.advance(66), 0.278, "la segunda anchura de la tabla");
+        assert_eq!(font.advance(200), 1.0, "fuera de la tabla cae al defecto");
     }
 }
