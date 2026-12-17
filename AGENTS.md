@@ -23,7 +23,7 @@ out. No Python at runtime, no external binaries, no network.
 
 ## Budgets
 
-- **≤ 25 MB** for the release binary (`REQ-PERF-1`); currently ~21.5 MB. CI
+- **≤ 25 MB** for the release binary (`REQ-PERF-1`); currently ~21.1 MB. CI
   enforces it on every run.
 - **Lazy OCR**: a text-only PDF must never load the models. `ocrs::engine()` is
   the only entry point, and `tests/lazy_ocr.rs` asserts it stays unloaded.
@@ -61,9 +61,16 @@ Rules the toolchain can check live in the toolchain, not in the prompt:
 - `rustfmt.toml` pins only `edition`, so `cargo fmt --check` does not depend on
   the rustfmt version.
 - CI runs `cargo fmt --check` as a hard gate and `cargo clippy --all-targets`
-  warn-only: 545 warnings remain, led by `unwrap_used` (57). `-D warnings` would
-  be red today; burning them down is `v0.2` work.
+  warn-only. `unwrap_used` is `deny` in production, so the reliability lint is
+  already enforced; what remains is stylistic. Measure live rather than trusting a
+  number here: `cargo clippy --all-targets --message-format=json` and count
+  `message.level == "warning"`.
 - `unsafe_code = "forbid"` is the one hard lint: the crate uses no `unsafe`.
+
+Reference figures as of `rust-v0.2.2` (2026-12-17), so a normal drift is not read as
+a regression: 186 lib tests, 218 across every binary, 517 clippy warnings, 21.12 MB.
+The top lints are `map_unwrap_or` (47), `manual_midpoint` (36) and `float_cmp` (36);
+`unwrap_used` no longer appears among them.
 
 ## Testing
 
