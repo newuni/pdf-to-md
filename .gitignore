@@ -27,9 +27,11 @@ Thumbs.db
 # Artifacts
 input/*
 output/*
+corpus/*
 wiki/status.md
 !input/.gitkeep
 !output/.gitkeep
+!corpus/.gitkeep
 
 # Default: don't commit PDFs except small regression samples.
 *.pdf
